@@ -23,6 +23,7 @@ import {
 import { User, CheckIn, Language, ScreeningAttempt } from '../../types';
 import { translations } from '../../data/translations';
 import { apiUrl } from '../../utils/api';
+import { getDhakaCheckInDate } from '../../utils/checkInDate';
 
 const heroImages = [
   'https://images.unsplash.com/photo-1500530855697-b586d89ba3ee?auto=format&fit=crop&w=1800&q=85',
@@ -64,13 +65,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const moodScore = latestCheckIn ? latestCheckIn.mood : 0;
   const stressScore = latestCheckIn ? latestCheckIn.stressLevel : 0;
   const sleepHours = latestCheckIn ? latestCheckIn.sleepHours : 0;
-  const today = new Date();
-  const firstRecentDate = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 6);
-  const firstRecentDateKey = [
-    firstRecentDate.getFullYear(),
-    String(firstRecentDate.getMonth() + 1).padStart(2, '0'),
-    String(firstRecentDate.getDate()).padStart(2, '0'),
-  ].join('-');
+  const firstRecentDate = new Date(`${getDhakaCheckInDate()}T00:00:00.000Z`);
+  firstRecentDate.setUTCDate(firstRecentDate.getUTCDate() - 6);
+  const firstRecentDateKey = firstRecentDate.toISOString().slice(0, 10);
   const getCheckInDateKey = (checkIn: CheckIn) => {
     const dateKey = checkIn.date.slice(0, 10);
     return /^\d{4}-\d{2}-\d{2}$/.test(dateKey) ? dateKey : '';

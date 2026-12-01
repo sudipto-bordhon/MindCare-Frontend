@@ -14,6 +14,7 @@ import {
 } from './data/initialData';
 import { translations } from './data/translations';
 import { apiUrl } from './utils/api';
+import { getDhakaCheckInDate } from './utils/checkInDate';
 import {
   applySiteTheme,
   normalizeSiteTheme,
@@ -121,8 +122,10 @@ export default function App() {
     const uniqueDates = Array.from(new Set(entries.map(c => c.date))).sort().reverse();
     if (uniqueDates.length === 0) return 0;
 
-    const today = getLocalDate();
-    const yesterday = getLocalDate(Date.now() - 86400000);
+    const today = getDhakaCheckInDate();
+    const yesterdayDate = new Date(`${today}T00:00:00.000Z`);
+    yesterdayDate.setUTCDate(yesterdayDate.getUTCDate() - 1);
+    const yesterday = yesterdayDate.toISOString().slice(0, 10);
 
     // Streak is only active if the latest check-in is today or yesterday
     if (uniqueDates[0] !== today && uniqueDates[0] !== yesterday) {
@@ -144,14 +147,6 @@ export default function App() {
       }
     }
     return streak;
-  };
-
-  const getLocalDate = (timestamp = Date.now()): string => {
-    const date = new Date(timestamp);
-    const year = date.getFullYear();
-    const month = String(date.getMonth() + 1).padStart(2, '0');
-    const day = String(date.getDate()).padStart(2, '0');
-    return `${year}-${month}-${day}`;
   };
 
   // State initialized clean (empty array for logged in users until they check in or create entries)

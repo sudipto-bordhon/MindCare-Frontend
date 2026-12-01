@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { CheckIn, Language } from '../../types';
 import { translations } from '../../data/translations';
+import { getDhakaCheckInDate } from '../../utils/checkInDate';
 
 interface MindStatusAssessmentViewProps {
   checkIns: CheckIn[];
@@ -60,11 +61,11 @@ export const MindStatusAssessmentView: React.FC<MindStatusAssessmentViewProps> =
     hourCycle: 'h23'
   }).formatToParts(clock);
   const dhakaValues = Object.fromEntries(dhakaDateParts.map(part => [part.type, part.value]));
-  const localDate = `${dhakaValues.year}-${dhakaValues.month}-${dhakaValues.day}`;
-  const canSubmitCheckIn = Number(dhakaValues.hour) >= 10;
-  const todaysCheckIn = checkIns.find(checkIn => checkIn.date === localDate);
+  const isBeforeCheckInWindow = Number(dhakaValues.hour) < 10;
+  const checkInDate = getDhakaCheckInDate(clock);
+  const currentCheckInDay = checkIns.find(checkIn => checkIn.date === checkInDate);
   const nextCheckInDate = (() => {
-    const tomorrow = new Date(`${localDate}T00:00:00.000Z`);
+    const tomorrow = new Date(`${checkInDate}T00:00:00.000Z`);
     tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
     tomorrow.setUTCHours(4);
     return new Intl.DateTimeFormat(language === 'bn' ? 'bn-BD' : undefined, {
@@ -118,11 +119,15 @@ export const MindStatusAssessmentView: React.FC<MindStatusAssessmentViewProps> =
       onRequireAuth();
       return;
     }
-    if (todaysCheckIn) {
+    if (currentCheckInDay) {
       const shouldUpdate = window.confirm(
-        isBn
-          ? 'আজকের check-in ইতিমধ্যে সংরক্ষিত আছে। আপনি কি আগের তথ্য update করতে চান? Cancel করলে কোনো data পরিবর্তন হবে না।'
-          : 'Today’s check-in is already saved. Do you want to update the existing record? Cancel to keep the current data unchanged.'
+        isBeforeCheckInWindow
+          ? (isBn
+            ? 'সকাল ১০টার আগে হওয়ায় এই check-in আগের দিনের হিসেবে গণ্য হবে। ওই দিনের check-in আগে থেকেই আছে—আপনি কি সেটি update করতে চান?'
+            : 'Before 10:00 AM, this check-in counts toward the previous day. A record already exists for that day; do you want to update it?')
+          : (isBn
+            ? 'আজকের check-in ইতিমধ্যে সংরক্ষিত আছে। আপনি কি আগের তথ্য update করতে চান? Cancel করলে কোনো data পরিবর্তন হবে না।'
+            : 'Today’s check-in is already saved. Do you want to update the existing record? Cancel to keep the current data unchanged.')
       );
       if (!shouldUpdate) return;
     }
@@ -134,7 +139,7 @@ export const MindStatusAssessmentView: React.FC<MindStatusAssessmentViewProps> =
     try {
       await onSaveCheckIn({
         userId,
-        date: localDate,
+        date: checkInDate,
         mood,
         moodLabel: currentMoodLabel,
         sleepHours,
@@ -177,11 +182,11 @@ export const MindStatusAssessmentView: React.FC<MindStatusAssessmentViewProps> =
         </div>
       )}
 
-      {!canSubmitCheckIn && (
+      {isBeforeCheckInWindow && (
         <div className="p-4 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-2xl text-sm text-amber-900 dark:text-amber-200">
           {isBn
-            ? 'প্রতিদিন বাংলাদেশ সময় সকাল ১০টা থেকে রাত ১২টার আগে পর্যন্ত check-in দেওয়া যাবে।'
-            : 'Daily check-ins are available from 10:00 AM until midnight Bangladesh time.'}
+            ? 'বাংলাদেশ সময় সকাল ১০টার আগে check-in দিলে সেটি আগের দিনের হিসেবে গণ্য হবে। নতুন দিনের check-in সকাল ১০টার পর শুরু হবে।'
+            : 'Before 10:00 AM Bangladesh time, check-ins count toward the previous day. A new check-in day starts at 10:00 AM.'}
         </div>
       )}
 
@@ -192,17 +197,21 @@ export const MindStatusAssessmentView: React.FC<MindStatusAssessmentViewProps> =
       )}
 
       {/* Check-in Form Card */}
-      {todaysCheckIn && (
+      {currentCheckInDay && (
         <div className="p-4 bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 rounded-2xl text-sm text-blue-900 dark:text-blue-200">
           <p>
-            {isBn
-              ? 'আজকের চেক-ইন ইতিমধ্যে সংরক্ষিত। আবার জমা দিলে একই রেকর্ড আপডেট হবে।'
-              : 'Today’s check-in is already saved. Submitting again will update that record instead of creating a duplicate.'}
+            {isBeforeCheckInWindow
+              ? (isBn
+                ? 'সকাল ১০টার আগে হওয়ায় আগের দিনের check-in দেখানো হচ্ছে। আবার জমা দিলে একই রেকর্ড update হবে।'
+                : 'Before 10:00 AM, this is the previous day’s check-in. Submitting again will update that record.')
+              : (isBn
+                ? 'আজকের চেক-ইন ইতিমধ্যে সংরক্ষিত। আবার জমা দিলে একই রেকর্ড আপডেট হবে।'
+                : 'Today’s check-in is already saved. Submitting again will update that record instead of creating a duplicate.')}
           </p>
           <p className="mt-1 text-xs text-blue-700 dark:text-blue-300">
             {isBn
-              ? `পরের দিনের নতুন চেক-ইন ${nextCheckInDate} থেকে দেওয়া যাবে।`
-              : `A new check-in can be submitted from ${nextCheckInDate}.`}
+              ? `নতুন দিনের check-in ${nextCheckInDate} থেকে দেওয়া যাবে।`
+              : `A new check-in day starts at ${nextCheckInDate}.`}
           </p>
         </div>
       )}
@@ -401,20 +410,24 @@ export const MindStatusAssessmentView: React.FC<MindStatusAssessmentViewProps> =
 
         {/* Submit */}
         <div className={`flex items-center justify-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold ${
-          todaysCheckIn
+          currentCheckInDay
             ? 'bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300'
             : 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300'
         }`}>
-          {todaysCheckIn ? <AlertCircle className="w-4 h-4 shrink-0" /> : <CheckCircle className="w-4 h-4 shrink-0" />}
+          {currentCheckInDay ? <AlertCircle className="w-4 h-4 shrink-0" /> : <CheckCircle className="w-4 h-4 shrink-0" />}
           <span>
-            {todaysCheckIn
-              ? (isBn ? 'এই তথ্য জমা দিলে আজকের পুরোনো check-in update হবে' : 'Saving will update today’s existing check-in')
-              : (isBn ? 'এটি আজকের নতুন check-in হিসেবে সংরক্ষিত হবে' : 'This will be saved as today’s new check-in')}
+            {currentCheckInDay
+              ? (isBeforeCheckInWindow
+                ? (isBn ? 'জমা দিলে আগের দিনের check-in update হবে' : 'Saving will update the previous day’s check-in')
+                : (isBn ? 'এই তথ্য জমা দিলে আজকের পুরোনো check-in update হবে' : 'Saving will update today’s existing check-in'))
+              : (isBeforeCheckInWindow
+                ? (isBn ? 'এটি আগের দিনের check-in হিসেবে সংরক্ষিত হবে' : 'This will be saved as the previous day’s check-in')
+                : (isBn ? 'এটি আজকের নতুন check-in হিসেবে সংরক্ষিত হবে' : 'This will be saved as today’s new check-in'))}
           </span>
         </div>
         <button
           type="submit"
-          disabled={isSaving || !canSubmitCheckIn}
+          disabled={isSaving}
           className="w-full py-4 px-6 rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 disabled:cursor-not-allowed text-white font-bold text-sm shadow-lg shadow-emerald-600/20 transition hover:-translate-y-0.5"
         >
           {t.assessment.submitBtn}
