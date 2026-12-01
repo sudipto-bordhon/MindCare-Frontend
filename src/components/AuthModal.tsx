@@ -30,7 +30,15 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [mode, setMode] = useState<'signin' | 'signup' | 'forgot'>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
   const [name, setName] = useState('');
+  const [signupRecoveryQuestions, setSignupRecoveryQuestions] = useState([
+    { question: '', answer: '' },
+    { question: '', answer: '' },
+    { question: '', answer: '' },
+  ]);
+  const [recoveryQuestions, setRecoveryQuestions] = useState<string[] | null>(null);
+  const [recoveryAnswers, setRecoveryAnswers] = useState(['', '', '']);
   const [ageBand, setAgeBand] = useState<AgeBand>('adult');
   const [agreedToTerms, setAgreedToTerms] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -143,13 +151,34 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setErrorMessage(null);
     setInfoMessage(null);
 
-    if (mode === 'forgot') {
-      setInfoMessage(
-        isBn
-          ? 'পাসওয়ার্ড রিকভারি নির্দেশিকা আপনার ইমেইলে পাঠানো হয়েছে।'
-          : 'Password recovery guidelines sent to your email.'
-      );
-      setTimeout(() => setMode('signin'), 2000);
+    if (mode === 'forgot' && !recoveryQuestions) {
+      setLoading(true);
+      try {
+        const response = await fetch(apiUrl('/api/auth/recovery-questions'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: email.trim() })
+        });
+        const data = await response.json() as { error?: string; questions?: string[] };
+        if (!response.ok) {
+          throw new Error(data.error || (isBn ? 'রিকভারি প্রশ্ন পাওয়া যায়নি।' : 'Recovery questions could not be loaded.'));
+        }
+        if (!Array.isArray(data.questions) || data.questions.length !== 3
+          || data.questions.some(question => typeof question !== 'string')) {
+          throw new Error(isBn ? 'রিকভারি প্রশ্নের উত্তরটি সঠিক নয়।' : 'The recovery questions response was invalid.');
+        }
+        setRecoveryQuestions(data.questions);
+        setRecoveryAnswers(['', '', '']);
+        setInfoMessage(isBn
+          ? 'অ্যাকাউন্টের অন্তত ২টি প্রশ্নের সঠিক উত্তর দিন।'
+          : 'Answer at least two account recovery questions correctly.');
+      } catch (err: unknown) {
+        setErrorMessage(err instanceof Error
+          ? err.message
+          : (isBn ? 'রিকভারি প্রশ্ন লোড করা যায়নি।' : 'Could not load recovery questions.'));
+      } finally {
+        setLoading(false);
+      }
       return;
     }
 
@@ -165,9 +194,41 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setLoading(true);
 
     try {
+      if (mode === 'forgot') {
+        const response = await fetch(apiUrl('/api/auth/reset-password'), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            email: email.trim(),
+            answers: recoveryAnswers,
+            newPassword: newPassword.trim()
+          })
+        });
+        const data = await response.json() as { error?: string };
+        if (!response.ok) {
+          throw new Error(data.error || (isBn ? 'পাসওয়ার্ড রিসেট করা যায়নি।' : 'Password could not be reset.'));
+        }
+        setMode('signin');
+        setPassword('');
+        setNewPassword('');
+        setRecoveryQuestions(null);
+        setRecoveryAnswers(['', '', '']);
+        setInfoMessage(isBn
+          ? 'পাসওয়ার্ড পরিবর্তন হয়েছে। নতুন পাসওয়ার্ড দিয়ে লগইন করুন।'
+          : 'Password updated. Sign in with your new password.');
+        return;
+      }
+
       const endpoint = mode === 'signup' ? '/api/auth/register' : '/api/auth/login';
-      const payload = mode === 'signup' 
-        ? { name: name.trim(), email: email.trim(), password: password.trim(), ageBand, preferredLanguage: language }
+      const payload = mode === 'signup'
+        ? {
+          name: name.trim(),
+          email: email.trim(),
+          password: password.trim(),
+          ageBand,
+          preferredLanguage: language,
+          recoveryQuestions: signupRecoveryQuestions
+        }
         : { email: email.trim(), password: password.trim() };
 
       const response = await fetch(apiUrl(endpoint), {
@@ -384,7 +445,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   type="email"
                   required
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    setRecoveryQuestions(null);
+                    setRecoveryAnswers(['', '', '']);
+                    setInfoMessage(null);
+                  }}
                   placeholder="name@example.com"
                   className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500 text-xs"
                 />
@@ -441,6 +507,91 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             )}
 
             {mode === 'signup' && (
+              <section className="space-y-3 rounded-xl border border-emerald-100 dark:border-emerald-900 bg-emerald-50/50 dark:bg-emerald-950/20 p-3">
+                <div>
+                  <h3 className="font-bold text-slate-800 dark:text-slate-100">
+                    {isBn ? 'পাসওয়ার্ড রিকভারির ৩টি প্রশ্ন' : 'Three password recovery questions'}
+                  </h3>
+                  <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                    {isBn
+                      ? 'নিজের ৩টি প্রশ্ন ও উত্তর লিখুন। পাসওয়ার্ড ভুলে গেলে যেকোনো ২টির উত্তর মিলতে হবে।'
+                      : 'Create three questions and answers. You will need to answer any two correctly to reset your password.'}
+                  </p>
+                </div>
+                {signupRecoveryQuestions.map((item, index) => (
+                  <div key={index} className="space-y-2">
+                    <label className="block font-semibold text-slate-700 dark:text-slate-300">
+                      {isBn ? `প্রশ্ন ${index + 1}` : `Question ${index + 1}`}
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      maxLength={200}
+                      value={item.question}
+                      onChange={(event) => setSignupRecoveryQuestions(current =>
+                        current.map((entry, entryIndex) => entryIndex === index
+                          ? { ...entry, question: event.target.value }
+                          : entry)
+                      )}
+                      placeholder={isBn ? 'আপনার নিজের প্রশ্ন লিখুন' : 'Write your own question'}
+                      className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500 text-xs"
+                    />
+                    <input
+                      type="text"
+                      required
+                      maxLength={200}
+                      value={item.answer}
+                      onChange={(event) => setSignupRecoveryQuestions(current =>
+                        current.map((entry, entryIndex) => entryIndex === index
+                          ? { ...entry, answer: event.target.value }
+                          : entry)
+                      )}
+                      placeholder={isBn ? 'উত্তর' : 'Answer'}
+                      className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500 text-xs"
+                    />
+                  </div>
+                ))}
+              </section>
+            )}
+
+            {mode === 'forgot' && recoveryQuestions && (
+              <section className="space-y-3">
+                {recoveryQuestions.map((question, index) => (
+                  <div key={`${index}-${question}`}>
+                    <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                      {question}
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={200}
+                      value={recoveryAnswers[index]}
+                      onChange={(event) => setRecoveryAnswers(current =>
+                        current.map((answer, answerIndex) => answerIndex === index
+                          ? event.target.value
+                          : answer)
+                      )}
+                      placeholder={isBn ? 'উত্তর লিখুন' : 'Enter your answer'}
+                      className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500 text-xs"
+                    />
+                  </div>
+                ))}
+                <div>
+                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                    {isBn ? 'নতুন পাসওয়ার্ড' : 'New password'}
+                  </label>
+                  <input
+                    type="password"
+                    required
+                    value={newPassword}
+                    onChange={(event) => setNewPassword(event.target.value)}
+                    placeholder="••••••••"
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500 text-xs"
+                  />
+                </div>
+              </section>
+            )}
+
+            {mode === 'signup' && (
               <label className="flex items-start gap-2 cursor-pointer pt-1">
                 <input
                   type="checkbox"
@@ -450,8 +601,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 />
                 <span className="text-[11px] text-slate-600 dark:text-slate-400 leading-tight">
                   {isBn
-                    ? 'আমি স্বীকার করছি যে MindCare একটি সুস্থতা সহায়তা প্ল্যাটফর্ম, কোনো ডাক্তারি রোগ নির্ণয়কারী সেবা নয়। আমি সম্মতি ও গোপনীয়তা শর্তে রাজি।'
-                    : 'I acknowledge that MindCare is an evidence-informed self-care platform, not a medical diagnosis or emergency service.'}
+                    ? 'আমি স্বীকার করছি যে MindCare একটি সুস্থতা সহায়তা প্ল্যাটফর্ম, কোনো ডাক্তারি রোগ নির্ণয়কারী সেবা নয়। নিরাপত্তার প্রয়োজনে অ্যাডমিনরা সংরক্ষিত chat history দেখতে পারেন এবং access audit log-এ রাখা হয়। আমি সম্মতি ও গোপনীয়তা শর্তে রাজি।'
+                    : 'I acknowledge that MindCare is an evidence-informed self-care platform, not a medical diagnosis or emergency service. Administrators may review stored chat history for safety; access is audit-logged.'}
                 </span>
               </label>
             )}
@@ -469,7 +620,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   ? (isBn ? 'লগইন করুন' : 'Sign In to Dashboard') 
                   : mode === 'signup' 
                   ? (isBn ? 'অ্যাকাউন্ট তৈরি করুন' : 'Create Account') 
-                  : (isBn ? 'রিসেট লিংক পাঠান' : 'Send Reset Link')}
+                  : recoveryQuestions
+                    ? (isBn ? 'নতুন পাসওয়ার্ড সেট করুন' : 'Set New Password')
+                    : (isBn ? 'রিকভারি প্রশ্ন দেখুন' : 'Show Recovery Questions')}
               </span>
             </button>
           </form>

@@ -13,15 +13,27 @@ import {
 import { ScreeningInstrument, ScreeningAttempt, Language, User } from '../../types';
 import { SCREENING_INSTRUMENTS } from '../../data/initialData';
 import { translations } from '../../data/translations';
+import { apiUrl } from '../../utils/api';
 
 interface ScreeningToolsViewProps {
   screenings: ScreeningAttempt[];
   currentUser?: User | null;
-  onSaveScreening: (attempt: ScreeningAttempt) => void;
+  onSaveScreening: (attempt: ScreeningAttempt) => Promise<ScreeningAttempt>;
   onOpenCrisis: () => void;
-  refreshToken: number;
   language: Language;
   onRequireAuth: () => void;
+}
+
+interface WeeklyResult {
+  period: { startDate: string; endDate: string };
+  checkInCount: number;
+  aiAnalysis: {
+    summary: string;
+    observations: string[];
+    recommendations: string[];
+  } | null;
+  insights: string[];
+  recommendations: string[];
 }
 
 export const ScreeningToolsView: React.FC<ScreeningToolsViewProps> = ({
@@ -29,7 +41,6 @@ export const ScreeningToolsView: React.FC<ScreeningToolsViewProps> = ({
   currentUser,
   onSaveScreening,
   onOpenCrisis,
-  refreshToken,
   language,
   onRequireAuth,
 }) => {
@@ -44,36 +55,57 @@ export const ScreeningToolsView: React.FC<ScreeningToolsViewProps> = ({
       return SCREENING_INSTRUMENTS;
     }
   });
+  const [instrumentConfigError, setInstrumentConfigError] = useState<string | null>(null);
 
   const [selectedInstrument, setSelectedInstrument] = useState<ScreeningInstrument | null>(null);
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState<number>(0);
   const [answers, setAnswers] = useState<Record<number, number>>({});
   const [currentResult, setCurrentResult] = useState<ScreeningAttempt | null>(null);
-  const [refreshUnlocked, setRefreshUnlocked] = useState(false);
-  const [refreshedInstrumentIds, setRefreshedInstrumentIds] = useState<ScreeningInstrument['id'][]>([]);
+  const [weeklyResult, setWeeklyResult] = useState<WeeklyResult | null>(null);
+  const [weeklyResultLoading, setWeeklyResultLoading] = useState(false);
+  const [weeklyResultError, setWeeklyResultError] = useState<string | null>(null);
 
   useEffect(() => {
-    const syncInstruments = () => {
+    let active = true;
+    const syncInstruments = async () => {
       try {
-        const parsed = JSON.parse(localStorage.getItem('mindcare_screening_instruments') || 'null');
-        if (Array.isArray(parsed) && parsed.length) setAvailableInstruments(parsed);
-      } catch {
-        setAvailableInstruments(SCREENING_INSTRUMENTS);
+        const response = await fetch(apiUrl('/api/library-content'));
+        const data = await response.json() as {
+          error?: string;
+          screeningInstruments?: ScreeningInstrument[];
+          contentInitialized?: boolean;
+        };
+        if (!response.ok) throw new Error(data.error || 'Unable to load screening tools.');
+        if (!active) return;
+        let instruments = data.screeningInstruments || [];
+        if (!data.contentInitialized || !instruments.length) {
+          const parsed = JSON.parse(localStorage.getItem('mindcare_screening_instruments') || 'null') as unknown;
+          if (Array.isArray(parsed) && parsed.length) instruments = parsed as ScreeningInstrument[];
+          else if (!instruments.length) instruments = SCREENING_INSTRUMENTS;
+        }
+        setAvailableInstruments(instruments);
+        localStorage.setItem('mindcare_screening_instruments', JSON.stringify(instruments));
+        setInstrumentConfigError(null);
+      } catch (error) {
+        if (!active) return;
+        try {
+          const parsed = JSON.parse(localStorage.getItem('mindcare_screening_instruments') || 'null') as unknown;
+          setAvailableInstruments(Array.isArray(parsed) && parsed.length ? parsed as ScreeningInstrument[] : SCREENING_INSTRUMENTS);
+        } catch {
+          setAvailableInstruments(SCREENING_INSTRUMENTS);
+        }
+        setInstrumentConfigError(error instanceof Error ? error.message : 'Screening tools could not be loaded.');
       }
     };
+    void syncInstruments();
     window.addEventListener('storage', syncInstruments);
-    return () => window.removeEventListener('storage', syncInstruments);
+    window.addEventListener('mindcare-screening-instruments-updated', syncInstruments);
+    return () => {
+      active = false;
+      window.removeEventListener('storage', syncInstruments);
+      window.removeEventListener('mindcare-screening-instruments-updated', syncInstruments);
+    };
   }, []);
-
-  useEffect(() => {
-    if (refreshToken === 0) return;
-    setSelectedInstrument(null);
-    setCurrentQuestionIndex(0);
-    setAnswers({});
-    setCurrentResult(null);
-    setRefreshUnlocked(true);
-    setRefreshedInstrumentIds([]);
-  }, [refreshToken]);
 
   const getCooldownDays = (_instrumentId: ScreeningInstrument['id']) => 7;
 
@@ -88,20 +120,29 @@ export const ScreeningToolsView: React.FC<ScreeningToolsViewProps> = ({
       .sort((a, b) => b.date.localeCompare(a.date))[0];
     if (!latestAttempt) return null;
 
-    const cycleAnchorDate = latestAttempt.cycleAnchorDate || latestAttempt.date;
-    const nextDate = new Date(`${cycleAnchorDate}T00:00:00`);
-    nextDate.setDate(nextDate.getDate() + getCooldownDays(instrumentId));
+    const nextDate = new Date(`${latestAttempt.date}T00:00:00.000Z`);
+    nextDate.setUTCDate(nextDate.getUTCDate() + getCooldownDays(instrumentId));
     return nextDate;
   };
 
   const isRetakeAvailable = (instrumentId: ScreeningInstrument['id']) => {
     const nextDate = getNextAvailableDate(instrumentId);
-    return !nextDate || new Date() >= nextDate;
+    if (!nextDate) return true;
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Dhaka',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    }).formatToParts(new Date());
+    const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
+    const today = `${values.year}-${values.month}-${values.day}`;
+    return today >= nextDate.toISOString().slice(0, 10);
   };
 
   const formatAvailableDate = (date: Date) =>
     new Intl.DateTimeFormat(language === 'bn' ? 'bn-BD' : undefined, {
       dateStyle: 'medium',
+      timeZone: 'Asia/Dhaka',
     }).format(date);
 
   const startInstrument = (inst: ScreeningInstrument) => {
@@ -109,8 +150,7 @@ export const ScreeningToolsView: React.FC<ScreeningToolsViewProps> = ({
       onRequireAuth();
       return;
     }
-    const refreshAvailable = refreshUnlocked && !refreshedInstrumentIds.includes(inst.id);
-    if (!refreshAvailable && !isRetakeAvailable(inst.id)) return;
+    if (!isRetakeAvailable(inst.id)) return;
     setSelectedInstrument(inst);
     setCurrentQuestionIndex(0);
     setAnswers({});
@@ -164,7 +204,12 @@ export const ScreeningToolsView: React.FC<ScreeningToolsViewProps> = ({
       userId: currentUser?.id || 'guest',
       instrumentId: selectedInstrument.id,
       instrumentTitle: isBn ? selectedInstrument.titleBn : selectedInstrument.titleEn,
-      date: new Date().toISOString().split('T')[0],
+      date: new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Dhaka',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit'
+      }).format(new Date()),
       answers,
       totalScore: total,
       maxScore,
@@ -172,25 +217,38 @@ export const ScreeningToolsView: React.FC<ScreeningToolsViewProps> = ({
       bandColor: band.color,
       recommendation: isBn ? band.recommendationBn : band.recommendationEn,
       flaggedSafetyQuestion: safetyTriggered,
-      isManualRefresh: refreshUnlocked,
-      cycleAnchorDate: refreshUnlocked
-        ? (getLatestAttempt(selectedInstrument.id)?.cycleAnchorDate || getLatestAttempt(selectedInstrument.id)?.date)
-        : undefined,
+      createdAt: new Date().toISOString(),
     };
 
     setCurrentResult(resultAttempt);
-    onSaveScreening(resultAttempt);
-    if (refreshUnlocked) {
-      setRefreshedInstrumentIds(previous => {
-        const updated = previous.includes(selectedInstrument.id)
-          ? previous
-          : [...previous, selectedInstrument.id];
-        if (updated.length === availableInstruments.length) {
-          setRefreshUnlocked(false);
+    setWeeklyResult(null);
+    setWeeklyResultError(null);
+    setWeeklyResultLoading(true);
+    void (async () => {
+      try {
+        const savedAttempt = await onSaveScreening(resultAttempt);
+        setCurrentResult(savedAttempt);
+        const response = await fetch(apiUrl('/api/weekly-integrated-report'), {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-user-token': currentUser?.userToken || ''
+          },
+          body: JSON.stringify({ language })
+        });
+        const report = await response.json() as WeeklyResult & { error?: string };
+        if (!response.ok) {
+          throw new Error(report.error || (isBn ? 'সাপ্তাহিক ফল তৈরি করা যায়নি।' : 'The weekly result could not be generated.'));
         }
-        return updated;
-      });
-    }
+        setWeeklyResult(report);
+      } catch (error) {
+        setWeeklyResultError(error instanceof Error
+          ? error.message
+          : (isBn ? 'ফল সংরক্ষণ বা তৈরি করা যায়নি।' : 'The result could not be saved or generated.'));
+      } finally {
+        setWeeklyResultLoading(false);
+      }
+    })();
 
     if (safetyTriggered) {
       // Auto-trigger crisis alert modal as per Master prompt Section 15 safety requirement
@@ -200,6 +258,11 @@ export const ScreeningToolsView: React.FC<ScreeningToolsViewProps> = ({
 
   return (
     <div className="max-w-4xl mx-auto space-y-8 pb-16">
+      {instrumentConfigError && (
+        <div role="alert" className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+          {isBn ? `সর্বশেষ screening tool পাওয়া যায়নি: ${instrumentConfigError}` : `Latest screening tools could not be loaded: ${instrumentConfigError}`}
+        </div>
+      )}
       {/* Title */}
       <div className="text-center max-w-2xl mx-auto space-y-2">
         <h1 className="text-3xl font-extrabold text-slate-900 dark:text-white">
@@ -213,20 +276,13 @@ export const ScreeningToolsView: React.FC<ScreeningToolsViewProps> = ({
       {/* View Mode 1: Select Instrument Cards */}
       {!selectedInstrument && (
         <div className="space-y-6">
-          {refreshUnlocked && (
-            <div className="rounded-2xl border border-emerald-200 bg-emerald-50 dark:border-emerald-800 dark:bg-emerald-950/40 px-4 py-3 text-xs text-emerald-800 dark:text-emerald-200">
-              {isBn
-                ? 'All test refresh চালু হয়েছে। একই সপ্তাহে তিনটি test আবার পূরণ করলে নতুন result পুরোনো result replace করবে। মূল ৭ দিনের cycle পরিবর্তন হবে না।'
-                : 'All test refresh is active. Retaking the three tests this week will replace their previous results. The original 7-day cycle will not change.'}
-            </div>
-          )}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
             {availableInstruments.map((inst) => {
               const title = isBn ? inst.titleBn : inst.titleEn;
               const desc = isBn ? inst.descriptionBn : inst.descriptionEn;
               const latestAttempt = getLatestAttempt(inst.id);
               const nextAvailableDate = getNextAvailableDate(inst.id);
-              const canRetake = (refreshUnlocked && !refreshedInstrumentIds.includes(inst.id)) || isRetakeAvailable(inst.id);
+              const canRetake = isRetakeAvailable(inst.id);
               return (
                 <div
                   key={inst.id}
@@ -502,6 +558,38 @@ export const ScreeningToolsView: React.FC<ScreeningToolsViewProps> = ({
             {t.screenings.disclaimer}
           </div>
 
+          <section className="rounded-2xl border border-teal-200 bg-teal-50/70 p-4 dark:border-teal-900 dark:bg-teal-950/30">
+            <h3 className="text-sm font-bold text-teal-900 dark:text-teal-200">
+              {isBn ? 'গত ৭ দিনের check-in ও test-এর একত্রিত ফল' : 'Combined result for this test and the previous 7 days'}
+            </h3>
+            {weeklyResultLoading && (
+              <p role="status" className="mt-2 text-xs text-teal-800 dark:text-teal-300">
+                {isBn ? 'সাপ্তাহিক ফল তৈরি হচ্ছে…' : 'Preparing your weekly result…'}
+              </p>
+            )}
+            {weeklyResultError && (
+              <p role="alert" className="mt-2 text-xs text-rose-700 dark:text-rose-300">
+                {weeklyResultError}
+              </p>
+            )}
+            {weeklyResult && (
+              <>
+                <p className="mt-2 text-xs leading-relaxed text-teal-900 dark:text-teal-100">
+                  {weeklyResult.aiAnalysis?.summary || weeklyResult.insights.join(' ')}
+                </p>
+                <p className="mt-2 text-[11px] text-teal-800 dark:text-teal-300">
+                  {weeklyResult.period.startDate} – {weeklyResult.period.endDate}
+                  {' • '}{weeklyResult.checkInCount} {isBn ? 'টি check-in' : 'check-ins'}
+                </p>
+                {[...(weeklyResult.aiAnalysis?.observations || []), ...weeklyResult.recommendations].map((item, index) => (
+                  <p key={`${index}-${item}`} className="mt-1 text-xs text-teal-800 dark:text-teal-200">
+                    • {item}
+                  </p>
+                ))}
+              </>
+            )}
+          </section>
+
           <div className="flex flex-wrap gap-3 pt-2">
             <button
               onClick={() => {
@@ -513,9 +601,7 @@ export const ScreeningToolsView: React.FC<ScreeningToolsViewProps> = ({
               {isBn ? 'অন্যান্য টেস্ট দেখুন' : 'Return to Screeners'}
             </button>
             <button
-              disabled={selectedInstrument
-                ? !((refreshUnlocked && !refreshedInstrumentIds.includes(selectedInstrument.id)) || isRetakeAvailable(selectedInstrument.id))
-                : true}
+              disabled={selectedInstrument ? !isRetakeAvailable(selectedInstrument.id) : true}
               onClick={() => {
                 if (selectedInstrument) startInstrument(selectedInstrument);
               }}
@@ -524,7 +610,6 @@ export const ScreeningToolsView: React.FC<ScreeningToolsViewProps> = ({
               <RotateCcw className="w-4 h-4" />
               <span>
                 {selectedInstrument
-                  && !(refreshUnlocked && !refreshedInstrumentIds.includes(selectedInstrument.id))
                   && !isRetakeAvailable(selectedInstrument.id)
                   ? (isBn
                     ? `${formatAvailableDate(getNextAvailableDate(selectedInstrument.id)!)} থেকে আবার করা যাবে`

@@ -11,11 +11,15 @@ import {
 import { 
   DEMO_USERS, 
   DEFAULT_CONSENT, 
-  INITIAL_CHECKINS, 
-  INITIAL_JOURNAL_ENTRIES, 
-  INITIAL_SCREENINGS 
 } from './data/initialData';
 import { translations } from './data/translations';
+import { apiUrl } from './utils/api';
+import {
+  applySiteTheme,
+  normalizeSiteTheme,
+  readCachedSiteTheme,
+  SiteTheme,
+} from './utils/siteTheme';
 
 // Components
 import { Navbar } from './components/Navbar';
@@ -46,7 +50,8 @@ export default function App() {
   const [currentUser, setCurrentUser] = useState<User | null>(() => {
     try {
       const saved = localStorage.getItem('mindcare_user');
-      return saved ? JSON.parse(saved) : null;
+      const user = saved ? JSON.parse(saved) as User : null;
+      return user?.userToken ? user : null;
     } catch {
       return null;
     }
@@ -67,6 +72,7 @@ export default function App() {
       return 'light';
     }
   });
+  const [siteTheme, setSiteTheme] = useState<SiteTheme>(readCachedSiteTheme);
 
   const [currentTab, setCurrentTab] = useState<string>(() => {
     try {
@@ -97,11 +103,12 @@ export default function App() {
       return 'home';
     }
   });
-  const [screeningRefreshToken, setScreeningRefreshToken] = useState(0);
-
   const [consent, setConsent] = useState<ConsentSettings>(() => {
     try {
-      const saved = localStorage.getItem('mindcare_consent');
+      const savedUser = localStorage.getItem('mindcare_user');
+      const userId = savedUser ? (JSON.parse(savedUser) as User)?.id : null;
+      const saved = (userId ? localStorage.getItem(`mindcare_consent_${userId}`) : null)
+        || localStorage.getItem('mindcare_consent');
       return saved ? JSON.parse(saved) : DEFAULT_CONSENT;
     } catch {
       return DEFAULT_CONSENT;
@@ -191,7 +198,16 @@ export default function App() {
   });
 
   const [isCrisisModalOpen, setIsCrisisModalOpen] = useState(false);
-  const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+  const [isAuthModalOpen, setIsAuthModalOpen] = useState(() => {
+    try {
+      const saved = localStorage.getItem('mindcare_user');
+      return Boolean(saved && !(JSON.parse(saved) as User)?.userToken);
+    } catch {
+      return false;
+    }
+  });
+  const [dataLoadedUserId, setDataLoadedUserId] = useState<string | null>(null);
+  const [dataError, setDataError] = useState<string | null>(null);
 
   // Sync theme
   useEffect(() => {
@@ -203,6 +219,37 @@ export default function App() {
     }
   }, [theme]);
 
+  useEffect(() => {
+    applySiteTheme(siteTheme, theme === 'dark');
+    try {
+      localStorage.setItem('mindcare_site_theme', JSON.stringify(siteTheme));
+    } catch (error) {
+      console.warn('Unable to cache the site color theme in this browser:', error);
+    }
+  }, [siteTheme, theme]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const loadSiteTheme = async () => {
+      try {
+        const response = await fetch(apiUrl('/api/site-theme'), {
+          signal: controller.signal,
+        });
+        const data = await response.json() as { error?: string; theme?: unknown };
+        if (!response.ok) throw new Error(data.error || 'Unable to load site theme.');
+        const savedTheme = normalizeSiteTheme(data.theme);
+        if (!savedTheme) throw new Error('The saved site theme response is invalid.');
+        setSiteTheme(savedTheme);
+      } catch (error) {
+        if (error instanceof DOMException && error.name === 'AbortError') return;
+        console.warn('Unable to load the saved site theme; using the last cached theme:', error);
+      }
+    };
+
+    void loadSiteTheme();
+    return () => controller.abort();
+  }, []);
+
   // Sync language
   useEffect(() => {
     localStorage.setItem('mindcare_lang', language);
@@ -213,43 +260,219 @@ export default function App() {
     }
   }, [language]);
 
-  // When currentUser changes, reload their personal data and sync streak
+  // Load account-owned records from MongoDB; import legacy browser records once.
   useEffect(() => {
-    if (currentUser?.id) {
-      localStorage.setItem('mindcare_user', JSON.stringify(currentUser));
-      try {
-        const uId = currentUser.id;
-        const savedChk = localStorage.getItem(`mindcare_checkins_${uId}`);
-        const userCheckIns: CheckIn[] = savedChk ? JSON.parse(savedChk) : [];
-        setCheckIns(userCheckIns);
-
-        const savedJrn = localStorage.getItem(`mindcare_journal_${uId}`);
-        setJournalEntries(savedJrn ? JSON.parse(savedJrn) : []);
-
-        const savedScr = localStorage.getItem(`mindcare_screenings_${uId}`);
-        setScreenings(savedScr ? JSON.parse(savedScr) : []);
-
-        // Real streak calculation
-        const realStreak = calculateStreak(userCheckIns);
-        if (currentUser.streakDays !== realStreak) {
-          setCurrentUser(prev => prev ? { ...prev, streakDays: realStreak } : null);
-        }
-      } catch {
-        setCheckIns([]);
-        setJournalEntries([]);
-        setScreenings([]);
-      }
-    } else {
+    if (!currentUser?.id || !currentUser.userToken) {
       localStorage.removeItem('mindcare_user');
       setCheckIns([]);
       setJournalEntries([]);
       setScreenings([]);
+      setDataLoadedUserId(null);
+      return;
     }
-  }, [currentUser?.id]);
+
+    let active = true;
+    const userId = currentUser.id;
+    const userToken = currentUser.userToken;
+    setDataLoadedUserId(null);
+    localStorage.setItem('mindcare_user', JSON.stringify(currentUser));
+
+    const readLocalRecords = <T,>(key: string): T[] => {
+      try {
+        const value = localStorage.getItem(`mindcare_${key}_${userId}`);
+        const parsed = value ? JSON.parse(value) : [];
+        return Array.isArray(parsed) ? parsed as T[] : [];
+      } catch {
+        return [];
+      }
+    };
+
+    const loadData = async () => {
+      try {
+        const headers = { 'x-user-token': userToken };
+        const loadResponse = await fetch(apiUrl('/api/user-data'), { headers });
+        if (loadResponse.status === 401) {
+          setCurrentUser(null);
+          setIsAuthModalOpen(true);
+          return;
+        }
+        const data = await loadResponse.json() as {
+          error?: string;
+          checkIns?: CheckIn[];
+          screenings?: ScreeningAttempt[];
+          journalEntries?: JournalEntry[];
+          preferences?: {
+            name?: string;
+            email?: string;
+            phone?: string;
+            ageBand?: User['ageBand'];
+            preferredLanguage?: Language;
+            theme?: Theme;
+            settingsUpdatedAt?: string;
+            consent?: Partial<ConsentSettings>;
+            moodOptions?: string[];
+          };
+        };
+        if (!loadResponse.ok) throw new Error(data.error || 'Unable to load account records.');
+
+        let loaded = {
+          checkIns: data.checkIns || [],
+          screenings: data.screenings || [],
+          journalEntries: data.journalEntries || []
+        };
+        const legacy = {
+          checkIns: readLocalRecords<CheckIn>(`checkins`),
+          screenings: readLocalRecords<ScreeningAttempt>('screenings'),
+          journalEntries: readLocalRecords<JournalEntry>('journal')
+        };
+
+        const migrationKey = `mindcare_data_migrated_${userId}`;
+        if (
+          localStorage.getItem(migrationKey) !== 'true'
+          && (legacy.checkIns.length > 0 || legacy.screenings.length > 0 || legacy.journalEntries.length > 0)
+        ) {
+          const migrateResponse = await fetch(apiUrl('/api/user-data/migrate-local'), {
+            method: 'POST',
+            headers: { ...headers, 'Content-Type': 'application/json' },
+            body: JSON.stringify(legacy)
+          });
+          if (!migrateResponse.ok && migrateResponse.status !== 409) {
+            const migrationError = await migrateResponse.json() as { error?: string };
+            throw new Error(migrationError.error || 'Unable to move existing records to the database.');
+          }
+          const refreshedResponse = await fetch(apiUrl('/api/user-data'), { headers });
+          const refreshed = await refreshedResponse.json() as typeof data;
+          if (!refreshedResponse.ok) throw new Error(refreshed.error || 'Unable to load migrated records.');
+          localStorage.setItem(migrationKey, 'true');
+          loaded = {
+            checkIns: refreshed.checkIns || [],
+            screenings: refreshed.screenings || [],
+            journalEntries: refreshed.journalEntries || []
+          };
+        }
+
+        if (!active) return;
+        setCheckIns(loaded.checkIns);
+        setScreenings(loaded.screenings);
+        setJournalEntries(loaded.journalEntries);
+        setDataLoadedUserId(userId);
+        setDataError(null);
+        if (data.preferences) {
+          setCurrentUser(previous => previous?.id === userId
+            ? {
+              ...previous,
+              name: data.preferences?.name || previous.name,
+              email: data.preferences?.email || previous.email,
+              phone: data.preferences?.phone || '',
+              ageBand: data.preferences?.ageBand || previous.ageBand,
+              preferredLanguage: data.preferences?.preferredLanguage || previous.preferredLanguage,
+              theme: data.preferences?.theme || previous.theme,
+              moodOptions: data.preferences?.moodOptions || previous.moodOptions,
+              streakDays: calculateStreak(loaded.checkIns),
+            }
+            : previous);
+          if (data.preferences.settingsUpdatedAt) {
+            if (data.preferences.preferredLanguage) setLanguage(data.preferences.preferredLanguage);
+            if (data.preferences.theme) setTheme(data.preferences.theme);
+            if (data.preferences.consent) {
+              setConsent(previous => ({
+                ...previous,
+                ...data.preferences?.consent,
+                lastUpdated: data.preferences?.consent?.lastUpdated || previous.lastUpdated,
+              }));
+            }
+          } else {
+            const legacyUser = (() => {
+              try {
+                const saved = localStorage.getItem('mindcare_user');
+                return saved ? JSON.parse(saved) as User : null;
+              } catch {
+                return null;
+              }
+            })();
+            const legacyConsent = (() => {
+              try {
+                const scopedConsent = localStorage.getItem(`mindcare_consent_${userId}`);
+                const saved = scopedConsent
+                  || (localStorage.getItem('mindcare_legacy_consent_migrated') === 'true'
+                    ? null
+                    : localStorage.getItem('mindcare_consent'));
+                const parsed = saved ? JSON.parse(saved) as Partial<ConsentSettings> : null;
+                return parsed
+                  && typeof parsed.aiMemoryConsent === 'boolean'
+                  && typeof parsed.analyticsConsent === 'boolean'
+                  ? {
+                    aiMemoryConsent: parsed.aiMemoryConsent,
+                    analyticsConsent: parsed.analyticsConsent,
+                    lastUpdated: typeof parsed.lastUpdated === 'string'
+                      ? parsed.lastUpdated
+                      : new Date().toISOString(),
+                  }
+                  : null;
+              } catch {
+                return null;
+              }
+            })();
+            const migratedPreferences = {
+              ...(legacyUser?.preferredLanguage === 'bn' || legacyUser?.preferredLanguage === 'en'
+                ? { preferredLanguage: legacyUser.preferredLanguage }
+                : {}),
+              ...(legacyUser?.theme === 'light' || legacyUser?.theme === 'dark'
+                ? { theme: legacyUser.theme }
+                : {}),
+              ...(legacyConsent ? { consent: legacyConsent } : {}),
+            };
+            if (Object.keys(migratedPreferences).length) {
+              const migrationResponse = await fetch(apiUrl('/api/user-data/profile'), {
+                method: 'PATCH',
+                headers: { ...headers, 'Content-Type': 'application/json' },
+                body: JSON.stringify(migratedPreferences),
+              });
+              const migrationData = await migrationResponse.json() as { error?: string };
+              if (!migrationResponse.ok) throw new Error(migrationData.error || 'Unable to save existing account preferences.');
+              if (legacyUser?.preferredLanguage === 'bn' || legacyUser?.preferredLanguage === 'en') {
+                setLanguage(legacyUser.preferredLanguage);
+              }
+              if (legacyUser?.theme === 'light' || legacyUser?.theme === 'dark') setTheme(legacyUser.theme);
+              if (legacyConsent) setConsent(legacyConsent);
+            }
+          }
+          if (localStorage.getItem('mindcare_legacy_consent_migrated') !== 'true') {
+            localStorage.setItem('mindcare_legacy_consent_migrated', 'true');
+          }
+        }
+        const realStreak = calculateStreak(loaded.checkIns);
+        setCurrentUser(previous => previous?.id === userId
+          ? { ...previous, streakDays: realStreak }
+          : previous);
+      } catch (error) {
+        if (!active) return;
+        console.error('Unable to load user records:', error);
+        setDataError(error instanceof Error ? error.message : 'Account records could not be loaded.');
+      }
+    };
+
+    void loadData();
+    return () => {
+      active = false;
+    };
+  }, [currentUser?.id, currentUser?.userToken]);
 
   useEffect(() => {
+    if (currentUser?.id) {
+      if (dataLoadedUserId === currentUser.id) {
+        localStorage.setItem(`mindcare_consent_${currentUser.id}`, JSON.stringify(consent));
+      }
+      return;
+    }
     localStorage.setItem('mindcare_consent', JSON.stringify(consent));
-  }, [consent]);
+  }, [consent, currentUser?.id, dataLoadedUserId]);
+
+  useEffect(() => {
+    if (currentUser?.userToken) {
+      localStorage.setItem('mindcare_user', JSON.stringify(currentUser));
+    }
+  }, [currentUser]);
 
   useEffect(() => {
     localStorage.setItem('mindcare_current_tab', currentTab);
@@ -257,34 +480,87 @@ export default function App() {
 
   // Persist data under user-specific storage keys
   useEffect(() => {
-    if (currentUser?.id) {
+    if (currentUser?.id && dataLoadedUserId === currentUser.id) {
       localStorage.setItem(`mindcare_checkins_${currentUser.id}`, JSON.stringify(checkIns));
     }
-  }, [checkIns, currentUser?.id]);
+  }, [checkIns, currentUser?.id, dataLoadedUserId]);
 
   useEffect(() => {
-    if (currentUser?.id) {
+    if (currentUser?.id && dataLoadedUserId === currentUser.id) {
       localStorage.setItem(`mindcare_journal_${currentUser.id}`, JSON.stringify(journalEntries));
     }
-  }, [journalEntries, currentUser?.id]);
+  }, [journalEntries, currentUser?.id, dataLoadedUserId]);
 
   useEffect(() => {
-    if (currentUser?.id) {
+    if (currentUser?.id && dataLoadedUserId === currentUser.id) {
       localStorage.setItem(`mindcare_screenings_${currentUser.id}`, JSON.stringify(screenings));
     }
-  }, [screenings, currentUser?.id]);
+  }, [screenings, currentUser?.id, dataLoadedUserId]);
 
   // Toggle helpers
   const handleToggleLanguage = () => {
-    setLanguage(l => l === 'bn' ? 'en' : 'bn');
+    const updated: Language = language === 'bn' ? 'en' : 'bn';
+    const savePreference = async () => {
+      if (currentUser?.userToken) {
+        try {
+          const response = await fetch(apiUrl('/api/user-data/profile'), {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json', 'x-user-token': currentUser.userToken },
+            body: JSON.stringify({ preferredLanguage: updated }),
+          });
+          const data = await response.json() as { error?: string; user?: Partial<User> };
+          if (!response.ok) throw new Error(data.error || 'Language preference could not be saved.');
+          const updatedUser = { ...currentUser, ...data.user, preferredLanguage: updated };
+          setCurrentUser(updatedUser);
+          localStorage.setItem('mindcare_user', JSON.stringify(updatedUser));
+          setDataError(null);
+        } catch (error) {
+          setDataError(error instanceof Error ? error.message : 'Language preference could not be saved.');
+          return;
+        }
+      }
+      setLanguage(updated);
+    };
+    void savePreference();
   };
 
   const handleToggleTheme = () => {
-    setTheme(t => t === 'light' ? 'dark' : 'light');
+    const updated: Theme = theme === 'light' ? 'dark' : 'light';
+    const savePreference = async () => {
+      if (currentUser?.userToken) {
+        try {
+          const response = await fetch(apiUrl('/api/user-data/profile'), {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json', 'x-user-token': currentUser.userToken },
+            body: JSON.stringify({ theme: updated }),
+          });
+          const data = await response.json() as { error?: string; user?: Partial<User> };
+          if (!response.ok) throw new Error(data.error || 'Theme preference could not be saved.');
+          const updatedUser = { ...currentUser, ...data.user, theme: updated };
+          setCurrentUser(updatedUser);
+          localStorage.setItem('mindcare_user', JSON.stringify(updatedUser));
+          setDataError(null);
+        } catch (error) {
+          setDataError(error instanceof Error ? error.message : 'Theme preference could not be saved.');
+          return;
+        }
+      }
+      setTheme(updated);
+    };
+    void savePreference();
   };
 
   const handleLoginSuccess = (user: User) => {
-    // Load existing user records or start completely fresh
+    setDataError(null);
+    try {
+      const savedConsent = localStorage.getItem(`mindcare_consent_${user.id}`);
+      setConsent(savedConsent ? JSON.parse(savedConsent) as ConsentSettings : DEFAULT_CONSENT);
+    } catch {
+      setConsent(DEFAULT_CONSENT);
+    }
+    setLanguage(user.preferredLanguage);
+    setTheme(user.theme);
+    setDataLoadedUserId(null);
     const uId = user.id;
     let userChk: CheckIn[] = [];
     try {
@@ -317,6 +593,9 @@ export default function App() {
 
   const handleLogout = () => {
     setCurrentUser(null);
+    setConsent(DEFAULT_CONSENT);
+    setDataLoadedUserId(null);
+    setDataError(null);
     setCheckIns([]);
     setJournalEntries([]);
     setScreenings([]);
@@ -324,124 +603,188 @@ export default function App() {
   };
 
   // Check-in save handler - updates streak dynamically based on real dates
-  const handleSaveCheckIn = (newChk: Omit<CheckIn, 'id'>) => {
+  const handleSaveCheckIn = async (newChk: Omit<CheckIn, 'id'>) => {
     if (!currentUser) {
       setIsAuthModalOpen(true);
-      return;
+      throw new Error('Please sign in to save a check-in.');
     }
-    const now = new Date().toISOString();
-    const userId = currentUser?.id || 'guest';
-    const existing = checkIns.find(checkIn => checkIn.userId === userId && checkIn.date === newChk.date);
-    const updated = existing
-      ? checkIns.map(checkIn => checkIn.id === existing.id
-        ? { ...checkIn, ...newChk, userId, updatedAt: now }
-        : checkIn)
-      : [...checkIns, {
-        ...newChk,
-        id: 'chk_' + Date.now(),
-        userId,
-        createdAt: now,
-        updatedAt: now,
-      }];
+    const response = await fetch(apiUrl('/api/user-data/check-ins'), {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-user-token': currentUser.userToken || ''
+      },
+      body: JSON.stringify(newChk)
+    });
+    const data = await response.json() as { error?: string; checkIn?: CheckIn };
+    if (!response.ok || !data.checkIn) {
+      throw new Error(data.error || 'Check-in could not be saved.');
+    }
+    const savedCheckIn = data.checkIn;
+    const updated = checkIns.some(checkIn => checkIn.id === savedCheckIn.id)
+      ? checkIns.map(checkIn => checkIn.id === savedCheckIn.id ? savedCheckIn : checkIn)
+      : [...checkIns, savedCheckIn];
     setCheckIns(updated);
-
-    if (currentUser) {
-      const realStreak = calculateStreak(updated);
-      const updatedUser: User = {
-        ...currentUser,
-        streakDays: realStreak,
-      };
-      setCurrentUser(updatedUser);
-      localStorage.setItem('mindcare_user', JSON.stringify(updatedUser));
-    }
+    const updatedUser = { ...currentUser, streakDays: calculateStreak(updated) };
+    setCurrentUser(updatedUser);
+    localStorage.setItem('mindcare_user', JSON.stringify(updatedUser));
   };
 
   // Journal handlers
-  const handleSaveJournalEntry = (newEntry: Omit<JournalEntry, 'id' | 'createdAt' | 'updatedAt'>) => {
+  const handleSaveJournalEntry = async (
+    newEntry: Omit<JournalEntry, 'id' | 'createdAt' | 'updatedAt'>
+  ): Promise<JournalEntry> => {
     if (!currentUser) {
       setIsAuthModalOpen(true);
-      return;
+      throw new Error('Please sign in to save a journal entry.');
     }
-    if (journalEntries.length >= 2000) return;
-    const created: JournalEntry = {
-      ...newEntry,
-      id: 'jrn_' + Date.now(),
-      userId: currentUser?.id || 'guest',
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
+    if (journalEntries.length >= 2000) throw new Error('The journal entry limit has been reached.');
+    const response = await fetch(apiUrl('/api/user-data/journal'), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-user-token': currentUser.userToken || ''
+      },
+      body: JSON.stringify(newEntry)
+    });
+    const data = await response.json() as { error?: string; entry?: JournalEntry };
+    if (!response.ok || !data.entry) {
+      throw new Error(data.error || 'Journal entry could not be saved.');
+    }
+    const created = data.entry;
     setJournalEntries(prev => [created, ...prev]);
+    return created;
   };
 
-  const handleDeleteJournalEntry = (id: string) => {
+  const handleDeleteJournalEntry = async (id: string) => {
     if (!currentUser) {
       setIsAuthModalOpen(true);
       return;
     }
+    const response = await fetch(apiUrl(`/api/user-data/journal/${encodeURIComponent(id)}`), {
+      method: 'DELETE',
+      headers: { 'x-user-token': currentUser.userToken || '' }
+    });
+    const data = await response.json() as { error?: string };
+    if (!response.ok) throw new Error(data.error || 'Journal entry could not be deleted.');
     setJournalEntries(prev => prev.filter(j => j.id !== id));
   };
 
-  const handleUpdateJournalEntry = (updated: JournalEntry) => {
+  const handleUpdateJournalEntry = async (updated: JournalEntry): Promise<JournalEntry> => {
     if (!currentUser) {
       setIsAuthModalOpen(true);
-      return;
+      throw new Error('Please sign in to update a journal entry.');
     }
-    setJournalEntries(prev => prev.map(j => j.id === updated.id ? updated : j));
+    const response = await fetch(apiUrl(`/api/user-data/journal/${encodeURIComponent(updated.id)}`), {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-user-token': currentUser.userToken || ''
+      },
+      body: JSON.stringify(updated)
+    });
+    const data = await response.json() as { error?: string; entry?: JournalEntry };
+    const savedEntry = data.entry;
+    if (!response.ok || !savedEntry) throw new Error(data.error || 'Journal entry could not be updated.');
+    setJournalEntries(prev => prev.map(entry => entry.id === updated.id ? savedEntry : entry));
+    return savedEntry;
   };
 
   // Screening handler
-  const handleSaveScreening = (attempt: ScreeningAttempt) => {
+  const handleSaveScreening = async (attempt: ScreeningAttempt): Promise<ScreeningAttempt> => {
     if (!currentUser) {
       setIsAuthModalOpen(true);
-      return;
+      throw new Error('Please sign in to save a screening result.');
     }
-    setScreenings(prev => {
-      if (!attempt.isManualRefresh || !attempt.cycleAnchorDate) {
-        return [attempt, ...prev];
-      }
-
-      const cycleRecordsRemoved = prev.filter(screening => !(
-        screening.instrumentId === attempt.instrumentId
-        && (screening.date === attempt.cycleAnchorDate || screening.cycleAnchorDate === attempt.cycleAnchorDate)
-      ));
-      return [attempt, ...cycleRecordsRemoved];
+    const response = await fetch(apiUrl('/api/user-data/screenings'), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-user-token': currentUser.userToken || ''
+      },
+      body: JSON.stringify(attempt)
     });
+    const data = await response.json() as { error?: string; screening?: ScreeningAttempt };
+    const savedScreening = data.screening;
+    if (!response.ok || !savedScreening) {
+      throw new Error(data.error || 'Screening result could not be saved.');
+    }
+    setScreenings(previous => [savedScreening, ...previous]);
+    return savedScreening;
   };
 
   // Consent update
-  const handleUpdateConsent = (updated: Partial<ConsentSettings>) => {
-    if (!currentUser) {
-      setIsAuthModalOpen(true);
-      return;
-    }
-    setConsent(prev => ({
-      ...prev,
-      ...updated,
-      lastUpdated: new Date().toISOString(),
-    }));
-  };
-
-  // User profile update
-  const handleUpdateUser = (updatedUser: Partial<User>) => {
-    if (!currentUser) {
-      setIsAuthModalOpen(true);
-      return;
-    }
-    setCurrentUser({ ...currentUser, ...updatedUser });
-  };
-
-  // Delete account & full reset
-  const handleDeleteAccount = () => {
+  const handleUpdateConsent = async (updated: Partial<ConsentSettings>) => {
     if (!currentUser) {
       setIsAuthModalOpen(true);
       return;
     }
     try {
-      localStorage.clear();
-    } catch {
-      // ignore
+      const response = await fetch(apiUrl('/api/user-data/profile'), {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', 'x-user-token': currentUser.userToken || '' },
+        body: JSON.stringify({ consent: updated }),
+      });
+      const data = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(data.error || 'Consent preferences could not be saved.');
+      setConsent(previous => ({ ...previous, ...updated, lastUpdated: new Date().toISOString() }));
+      setDataError(null);
+    } catch (error) {
+      setDataError(error instanceof Error ? error.message : 'Consent preferences could not be saved.');
     }
+  };
+
+  // User profile update
+  const handleUpdateUser = async (updatedUser: Partial<User>) => {
+    if (!currentUser) {
+      setIsAuthModalOpen(true);
+      throw new Error('Please sign in before changing profile settings.');
+    }
+    try {
+      const response = await fetch(apiUrl('/api/user-data/profile'), {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', 'x-user-token': currentUser.userToken || '' },
+        body: JSON.stringify(updatedUser),
+      });
+      const data = await response.json() as { error?: string; user?: Partial<User> };
+      if (!response.ok) throw new Error(data.error || 'Profile settings could not be saved.');
+      const updated = { ...currentUser, ...data.user, ...updatedUser };
+      setCurrentUser(updated);
+      localStorage.setItem('mindcare_user', JSON.stringify(updated));
+      setDataError(null);
+    } catch (error) {
+      setDataError(error instanceof Error ? error.message : 'Profile settings could not be saved.');
+      throw error;
+    }
+  };
+
+  // Delete account and all account-owned database records.
+  const handleDeleteAccount = async (password: string) => {
+    if (!currentUser) {
+      setIsAuthModalOpen(true);
+      throw new Error('Please sign in before deleting the account.');
+    }
+    const response = await fetch(apiUrl('/api/user-data/account'), {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json', 'x-user-token': currentUser.userToken || '' },
+      body: JSON.stringify({ password }),
+    });
+    const data = await response.json() as { error?: string };
+    if (!response.ok) throw new Error(data.error || 'Account data could not be deleted.');
+    [
+      'mindcare_user',
+      `mindcare_chat_${currentUser.id}`,
+      `mindcare_chat_sessions_${currentUser.id}`,
+      `mindcare_checkins_${currentUser.id}`,
+      `mindcare_journal_${currentUser.id}`,
+      `mindcare_screenings_${currentUser.id}`,
+      `mindcare_moods_${currentUser.id}`,
+      `mindcare_consent_${currentUser.id}`,
+      `mindcare_data_migrated_${currentUser.id}`,
+    ].forEach(key => localStorage.removeItem(key));
     setCurrentUser(null);
+    setDataLoadedUserId(null);
+    setDataError(null);
     setCheckIns([]);
     setJournalEntries([]);
     setScreenings([]);
@@ -449,17 +792,37 @@ export default function App() {
   };
 
   // Export full archive
-  const handleExportAllData = () => {
+  const handleExportAllData = async () => {
     if (!currentUser) {
       setIsAuthModalOpen(true);
       return;
     }
+    let chatSessions: unknown[] = [];
+    let accountPreferences: unknown = null;
+    try {
+      const headers = { 'x-user-token': currentUser.userToken || '' };
+      const [chatResponse, profileResponse] = await Promise.all([
+        fetch(apiUrl('/api/user-data/chat-sessions'), { headers }),
+        fetch(apiUrl('/api/user-data/profile'), { headers }),
+      ]);
+      const chatData = await chatResponse.json() as { error?: string; sessions?: unknown[] };
+      const profileData = await profileResponse.json() as { error?: string; preferences?: unknown };
+      if (!chatResponse.ok) throw new Error(chatData.error || 'Private chat history could not be exported.');
+      if (!profileResponse.ok) throw new Error(profileData.error || 'Account preferences could not be exported.');
+      chatSessions = chatData.sessions || [];
+      accountPreferences = profileData.preferences || null;
+    } catch (error) {
+      setDataError(error instanceof Error ? error.message : 'Private chat history could not be exported.');
+      return;
+    }
     const fullBackup = {
       user: currentUser,
+      accountPreferences,
       consent,
       checkIns,
       journalEntries,
       screenings,
+      chatSessions,
       exportDate: new Date().toISOString(),
     };
     const dataStr = 'data:text/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(fullBackup, null, 2));
@@ -475,7 +838,7 @@ export default function App() {
   const isBn = language === 'bn';
 
   return (
-    <div className="min-h-screen bg-[#F2F8F5] dark:bg-slate-900 text-slate-800 dark:text-slate-100 flex flex-col font-sans transition-colors duration-200">
+    <div className="min-h-screen bg-[var(--mc-page-bg)] dark:bg-[var(--mc-page-bg-dark)] text-slate-800 dark:text-slate-100 flex flex-col font-sans transition-colors duration-200">
       {/* Navbar */}
       <Navbar
         currentTab={currentTab}
@@ -492,6 +855,13 @@ export default function App() {
 
       {/* Main View Router */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-6 sm:pt-8">
+        {dataError && currentUser && (
+          <div role="alert" className="mb-5 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-800 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-200">
+            {isBn
+              ? `ডাটাবেস থেকে আপনার তথ্য লোড করা যায়নি: ${dataError}`
+              : `Your records could not be loaded from the database: ${dataError}`}
+          </div>
+        )}
         {!currentUser && currentTab !== 'home' && currentTab !== 'professionals' && currentTab !== 'about' && currentTab !== 'admin' && (
           <div className="mb-5 flex flex-col gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 dark:border-emerald-900/60 dark:bg-emerald-950/30 sm:flex-row sm:items-center sm:justify-between">
             <p className="text-xs font-medium text-emerald-900 dark:text-emerald-200">
@@ -552,10 +922,7 @@ export default function App() {
             checkIns={checkIns}
             screenings={screenings}
             onNavigate={setCurrentTab}
-            onRefreshScreenings={() => {
-              setScreeningRefreshToken(token => token + 1);
-              setCurrentTab('screenings');
-            }}
+            onRefreshScreenings={() => setCurrentTab('screenings')}
             language={language}
           />
         )}
@@ -576,7 +943,6 @@ export default function App() {
             currentUser={currentUser}
             onSaveScreening={handleSaveScreening}
             onOpenCrisis={() => setIsCrisisModalOpen(true)}
-            refreshToken={screeningRefreshToken}
             language={language}
             onRequireAuth={() => setIsAuthModalOpen(true)}
           />
@@ -584,6 +950,7 @@ export default function App() {
 
         {currentTab === 'ai-assistant' && (
           <AIAssistantView
+            key={currentUser?.id || 'guest'}
             currentUser={currentUser}
             consent={consent}
             onUpdateConsent={handleUpdateConsent}
@@ -597,8 +964,6 @@ export default function App() {
           <StressAnalysisView
             checkIns={checkIns}
             screenings={screenings}
-            journalEntries={journalEntries}
-            consent={consent}
             language={language}
             onNavigate={setCurrentTab}
             onOpenCrisis={() => setIsCrisisModalOpen(true)}
@@ -608,7 +973,6 @@ export default function App() {
         {currentTab === 'journal' && (
           <JournalView
             entries={journalEntries}
-            consent={consent}
             currentUser={currentUser}
             onSaveEntry={handleSaveJournalEntry}
             onDeleteEntry={handleDeleteJournalEntry}
@@ -634,6 +998,7 @@ export default function App() {
           <WellnessProgressReportView
             checkIns={checkIns}
             screenings={screenings}
+            currentUser={currentUser}
             language={language}
           />
         )}
@@ -655,6 +1020,8 @@ export default function App() {
           <AdminPanelView
             currentUser={currentUser}
             language={language}
+            siteTheme={siteTheme}
+            onSiteThemeApplied={setSiteTheme}
           />
         )}
       </main>

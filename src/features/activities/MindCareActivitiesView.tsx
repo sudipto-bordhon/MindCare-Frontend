@@ -36,6 +36,7 @@ export const MindCareActivitiesView: React.FC<MindCareActivitiesViewProps> = ({
   const t = translations[language];
   const isBn = language === 'bn';
   const [customActivities, setCustomActivities] = useState<WellnessActivity[]>([]);
+  const [libraryLoadError, setLibraryLoadError] = useState<string | null>(null);
   const [soundscapes, setSoundscapes] = useState<AmbientSoundscape[]>(INITIAL_AMBIENT_SOUNDSCAPES);
   const [soundscapeLoadError, setSoundscapeLoadError] = useState<string | null>(null);
 
@@ -55,13 +56,31 @@ export const MindCareActivitiesView: React.FC<MindCareActivitiesViewProps> = ({
       }
     };
 
-    const loadLibraryContent = () => {
+    const loadLibraryContent = async () => {
       try {
-        const saved = localStorage.getItem('mindcare_custom_activities');
-        const parsed = saved ? JSON.parse(saved) : [];
-        setCustomActivities(Array.isArray(parsed) ? parsed : []);
-      } catch {
-        setCustomActivities([]);
+        const response = await fetch(apiUrl('/api/library-content'));
+        const data = await response.json() as {
+          error?: string;
+          activities?: WellnessActivity[];
+          contentInitialized?: boolean;
+        };
+        if (!response.ok) throw new Error(data.error || 'Unable to load custom activities.');
+        let activities = data.activities || [];
+        if (!data.contentInitialized) {
+          const legacy = JSON.parse(localStorage.getItem('mindcare_custom_activities') || '[]') as unknown;
+          if (Array.isArray(legacy)) activities = legacy as WellnessActivity[];
+        }
+        setCustomActivities(activities);
+        localStorage.setItem('mindcare_custom_activities', JSON.stringify(activities));
+        setLibraryLoadError(null);
+      } catch (error) {
+        try {
+          const legacy = JSON.parse(localStorage.getItem('mindcare_custom_activities') || '[]') as unknown;
+          setCustomActivities(Array.isArray(legacy) ? legacy as WellnessActivity[] : []);
+        } catch {
+          setCustomActivities([]);
+        }
+        setLibraryLoadError(error instanceof Error ? error.message : 'Custom activities could not be loaded.');
       }
       void loadSoundscapes();
     };
@@ -221,6 +240,11 @@ export const MindCareActivitiesView: React.FC<MindCareActivitiesViewProps> = ({
 
   return (
     <div className="max-w-4xl mx-auto space-y-10 pb-16">
+      {libraryLoadError && (
+        <div role="alert" className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+          {isBn ? `সর্বশেষ activity পাওয়া যায়নি: ${libraryLoadError}` : `Latest activities could not be loaded: ${libraryLoadError}`}
+        </div>
+      )}
       {/* Title */}
       <div className="text-center max-w-xl mx-auto space-y-2">
         <h1 className="text-3xl font-extrabold text-slate-900 dark:text-white">

@@ -41,7 +41,6 @@ export const DEMO_USERS: User[] = [
 
 export const DEFAULT_CONSENT: ConsentSettings = {
   aiMemoryConsent: true,
-  journalAnalysisConsent: false,
   analyticsConsent: true,
   lastUpdated: new Date().toISOString()
 };

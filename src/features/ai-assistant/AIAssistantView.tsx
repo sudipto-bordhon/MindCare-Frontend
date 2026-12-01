@@ -30,6 +30,47 @@ interface ChatSession {
   messages: ChatMessage[];
 }
 
+function normalizeChatMessages(value: unknown): ChatMessage[] {
+    if (!Array.isArray(value)) return [];
+    let messages = value.filter((message): message is ChatMessage =>
+        Boolean(message)
+        && typeof message === 'object'
+        && typeof message.id === 'string'
+        && ['user', 'assistant', 'system'].includes(message.role)
+        && typeof message.content === 'string'
+        ).slice(-300).map(message => ({
+        ...message,
+        content: message.content.slice(0, 12000),
+        timestamp: typeof message.timestamp === 'string' ? message.timestamp.slice(0, 80) : '',
+        ...(typeof message.source === 'string' ? { source: message.source.slice(0, 100) } : {}),
+        }));
+    let retainedCharacters = 0;
+    messages = messages.slice().reverse().filter(message => {
+      if (retainedCharacters + message.content.length > 1000000) return false;
+      retainedCharacters += message.content.length;
+      return true;
+    }).reverse();
+    return messages;
+}
+
+function normalizeChatSessions(value: unknown): ChatSession[] {
+    if (!Array.isArray(value)) return [];
+    return value.slice(0, 100).flatMap((session, sessionIndex) => {
+      if (!session || typeof session !== 'object') return [];
+      const candidate = session as Partial<ChatSession>;
+    return [{
+      id: typeof candidate.id === 'string' && candidate.id
+        ? candidate.id.slice(0, 100)
+        : `legacy_session_${sessionIndex}`,
+      title: typeof candidate.title === 'string' && candidate.title.trim()
+        ? candidate.title.trim().slice(0, 120)
+        : 'Conversation',
+      updatedAt: Number.isFinite(candidate.updatedAt) ? candidate.updatedAt as number : Date.now(),
+        messages: normalizeChatMessages(candidate.messages),
+    }];
+  });
+}
+
 export const AIAssistantView: React.FC<AIAssistantViewProps> = ({
   currentUser,
   consent,
@@ -86,6 +127,8 @@ export const AIAssistantView: React.FC<AIAssistantViewProps> = ({
     return [];
   });
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
+  const [chatStorageReadyFor, setChatStorageReadyFor] = useState<string | null>(null);
+  const [chatStorageError, setChatStorageError] = useState<string | null>(null);
 
   const [input, setInput] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(false);
@@ -107,6 +150,7 @@ export const AIAssistantView: React.FC<AIAssistantViewProps> = ({
 
   useEffect(() => {
     if (!sessionsKey) return;
+    if (chatStorageReadyFor !== currentUser?.id) return;
     setChatSessions(previous => {
       const activeId = activeChatId || previous[0]?.id || `chat_${Date.now()}`;
       const existing = previous.find(session => session.id === activeId);
@@ -119,15 +163,137 @@ export const AIAssistantView: React.FC<AIAssistantViewProps> = ({
           return title.length > 38 ? `${title.slice(0, 38)}…` : title;
         })(),
         updatedAt: Date.now(),
-        messages,
+        messages: normalizeChatMessages(messages),
       };
       const updated = existing
         ? previous.map(session => session.id === activeId ? updatedSession : session)
-        : [updatedSession, ...previous];
+        : [updatedSession, ...previous].slice(0, 100);
       localStorage.setItem(sessionsKey, JSON.stringify(updated));
       return updated;
     });
-  }, [messages, sessionsKey, activeChatId, isBn]);
+  }, [messages, sessionsKey, activeChatId, isBn, chatStorageReadyFor, currentUser?.id]);
+
+  useEffect(() => {
+    if (!currentUser?.userToken || !sessionsKey || !storageKey) {
+      setChatSessions([]);
+      setActiveChatId(null);
+      setMessages([welcomeMessage()]);
+      setChatStorageReadyFor(null);
+      setChatStorageError(null);
+      return;
+    }
+
+    let active = true;
+    const userId = currentUser.id;
+    const headers = { 'x-user-token': currentUser.userToken };
+    setChatSessions([]);
+    setActiveChatId(null);
+    setMessages([welcomeMessage()]);
+    setChatStorageReadyFor(null);
+    setChatStorageError(null);
+
+    const loadPrivateHistory = async () => {
+      try {
+        const response = await fetch(apiUrl('/api/user-data/chat-sessions'), { headers });
+        const data = await response.json() as { error?: string; sessions?: ChatSession[] };
+        if (!response.ok) throw new Error(data.error || 'Unable to load private chat history.');
+
+        const remoteSessions = Array.isArray(data.sessions)
+          ? data.sessions.map(session => ({
+            id: session.id,
+            title: session.title,
+            updatedAt: session.updatedAt,
+            messages: Array.isArray(session.messages) ? session.messages : [],
+          }))
+          : [];
+        if (!active) return;
+
+        if (remoteSessions.length) {
+          setChatSessions(remoteSessions);
+          setMessages(remoteSessions[0].messages);
+          setActiveChatId(remoteSessions[0].id);
+          localStorage.setItem(sessionsKey, JSON.stringify(remoteSessions));
+        } else {
+          let legacySessions: ChatSession[] = [];
+          try {
+            const savedSessions = localStorage.getItem(sessionsKey);
+            const parsedSessions = savedSessions ? JSON.parse(savedSessions) : null;
+            if (Array.isArray(parsedSessions)) legacySessions = normalizeChatSessions(parsedSessions);
+            if (!legacySessions.length) {
+              const savedMessages = localStorage.getItem(storageKey);
+              const parsedMessages = savedMessages ? JSON.parse(savedMessages) : null;
+              if (Array.isArray(parsedMessages?.messages) && parsedMessages.messages.length) {
+                legacySessions = [{
+                  id: `legacy_${userId}`,
+                  title: 'Previous conversation',
+                  updatedAt: Number(parsedMessages.savedAt) || Date.now(),
+                  messages: parsedMessages.messages,
+                }];
+              }
+            }
+          } catch {
+            legacySessions = [];
+          }
+
+          if (legacySessions.length) {
+            legacySessions = normalizeChatSessions(legacySessions);
+            const migrateResponse = await fetch(apiUrl('/api/user-data/chat-sessions'), {
+              method: 'PUT',
+              headers: { ...headers, 'Content-Type': 'application/json' },
+              body: JSON.stringify({ sessions: legacySessions }),
+            });
+            const migrateData = await migrateResponse.json() as { error?: string };
+            if (!migrateResponse.ok) throw new Error(migrateData.error || 'Unable to migrate private chat history.');
+            if (!active) return;
+            setChatSessions(legacySessions);
+            setMessages(legacySessions[0].messages);
+            setActiveChatId(legacySessions[0].id);
+          } else {
+            setChatSessions([]);
+            setActiveChatId(null);
+            setMessages([welcomeMessage()]);
+          }
+        }
+
+        if (active) {
+          setChatStorageReadyFor(userId);
+          setChatStorageError(null);
+        }
+      } catch (error) {
+        if (!active) return;
+        setChatStorageError(error instanceof Error ? error.message : 'Private chat history could not be loaded.');
+      }
+    };
+
+    void loadPrivateHistory();
+    return () => {
+      active = false;
+    };
+  }, [currentUser?.id, currentUser?.userToken, sessionsKey, storageKey]);
+
+  useEffect(() => {
+    if (!sessionsKey || chatStorageReadyFor !== currentUser?.id || !currentUser?.userToken) return;
+    const activeSession = chatSessions.find(session => session.id === activeChatId) || chatSessions[0];
+    if (!activeSession) return;
+    const timeout = window.setTimeout(async () => {
+      try {
+        const response = await fetch(apiUrl('/api/user-data/chat-sessions'), {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-user-token': currentUser.userToken || '',
+          },
+          body: JSON.stringify({ sessions: [activeSession] }),
+        });
+        const data = await response.json() as { error?: string };
+        if (!response.ok) throw new Error(data.error || 'Private chat history could not be saved.');
+        setChatStorageError(null);
+      } catch (error) {
+        setChatStorageError(error instanceof Error ? error.message : 'Private chat history could not be saved.');
+      }
+    }, 500);
+    return () => window.clearTimeout(timeout);
+  }, [activeChatId, chatSessions, currentUser?.id, currentUser?.userToken, sessionsKey, chatStorageReadyFor]);
 
   useEffect(() => {
     if (!activeChatId && chatSessions.length) {
@@ -143,7 +309,7 @@ export const AIAssistantView: React.FC<AIAssistantViewProps> = ({
       updatedAt: Date.now(),
       messages: [welcomeMessage()],
     };
-    setChatSessions(previous => [newSession, ...previous]);
+    setChatSessions(previous => [newSession, ...previous].slice(0, 100));
     setActiveChatId(newSession.id);
     setMessages(newSession.messages);
     setInput('');
@@ -271,6 +437,12 @@ export const AIAssistantView: React.FC<AIAssistantViewProps> = ({
 
   return (
     <div className="mx-auto max-w-7xl space-y-5 pb-16">
+      {chatStorageError && currentUser?.userToken && (
+        <div role="alert" className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+          {isBn ? `ব্যক্তিগত chat history database-এ ${chatStorageReadyFor === currentUser.id ? 'সংরক্ষণ' : 'লোড'} করা যায়নি: ` : `Private chat history could not be ${chatStorageReadyFor === currentUser.id ? 'saved' : 'loaded'}: `}
+          {chatStorageError}
+        </div>
+      )}
       <header className="relative isolate overflow-hidden rounded-[2rem] bg-gradient-to-br from-violet-700 via-indigo-700 to-emerald-700 p-6 text-white shadow-xl shadow-indigo-950/10 sm:p-8">
         <div aria-hidden="true" className="absolute -right-16 -top-28 -z-10 h-72 w-72 rounded-full bg-white/10 blur-2xl" />
         <div aria-hidden="true" className="absolute -bottom-36 left-1/3 -z-10 h-72 w-72 rounded-full bg-emerald-300/15 blur-3xl" />
@@ -287,6 +459,7 @@ export const AIAssistantView: React.FC<AIAssistantViewProps> = ({
                 </span>
               </div>
               <p className="mt-1 max-w-2xl text-xs leading-relaxed text-white/75 sm:text-sm">{t.ai.subtitle}</p>
+              <p className="mt-2 max-w-2xl text-[11px] leading-relaxed text-white/75">{t.ai.adminReviewNotice}</p>
             </div>
           </div>
 

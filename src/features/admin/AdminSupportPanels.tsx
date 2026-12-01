@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { CheckCircle, FileText, Pencil, Plus, RefreshCw, Trash2, Users, X } from 'lucide-react';
+import { BookOpen, CheckCircle, FileText, Network, Pencil, Plus, RefreshCw, Trash2, Users, X } from 'lucide-react';
 import type { AboutTeamMember, CrisisHelpline, Language, User } from '../../types';
 import { ABOUT_TEAM_MEMBER_IDS } from '../../data/initialData';
 import { INITIAL_CRISIS_HELPLINES } from '../../data/crisisHelplines';
@@ -11,6 +11,8 @@ interface AdminSupportPanelsProps {
   language: Language;
   isAboutActive: boolean;
   isCrisisActive: boolean;
+  onOpenWebsiteGuide: () => void;
+  onOpenWebsiteSummary: () => void;
 }
 
 export const AdminSupportPanels: React.FC<AdminSupportPanelsProps> = ({
@@ -18,6 +20,8 @@ export const AdminSupportPanels: React.FC<AdminSupportPanelsProps> = ({
   language,
   isAboutActive,
   isCrisisActive,
+  onOpenWebsiteGuide,
+  onOpenWebsiteSummary,
 }) => {
   const isBn = language === 'bn';
   const adminHeaders = {
@@ -850,6 +854,29 @@ export const AdminSupportPanels: React.FC<AdminSupportPanelsProps> = ({
               </form>
               );
             })}
+          </div>
+
+          <div className="flex flex-wrap justify-end gap-2">
+            <button
+              type="button"
+              onClick={onOpenWebsiteSummary}
+              aria-label={isBn ? 'ওয়েবসাইটের সংক্ষিপ্ত সারাংশ খুলুন' : 'Open website quick summary'}
+              title={isBn ? 'Website quick summary' : 'Website quick summary'}
+              className="inline-flex min-h-8 items-center justify-center gap-1.5 rounded-lg bg-indigo-700 px-2.5 py-1.5 text-xs font-semibold text-white transition hover:bg-indigo-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-700 dark:bg-indigo-600 dark:hover:bg-indigo-500"
+            >
+              <Network className="h-3.5 w-3.5" aria-hidden="true" />
+              {isBn ? 'সারাংশ' : 'Summary'}
+            </button>
+            <button
+              type="button"
+              onClick={onOpenWebsiteGuide}
+              aria-label={isBn ? 'ওয়েবসাইট গাইড খুলুন' : 'Open website guide'}
+              title={isBn ? 'ওয়েবসাইট গাইড' : 'Website guide'}
+              className="inline-flex min-h-8 items-center justify-center gap-1.5 rounded-lg bg-emerald-700 px-2.5 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700 dark:bg-emerald-600 dark:hover:bg-emerald-500"
+            >
+              <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
+              {isBn ? 'গাইড' : 'Guide'}
+            </button>
           </div>
         </div>
       )}

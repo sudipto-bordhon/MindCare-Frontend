@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { 
   Moon, 
   Activity, 
@@ -18,7 +18,7 @@ import { translations } from '../../data/translations';
 
 interface MindStatusAssessmentViewProps {
   checkIns: CheckIn[];
-  onSaveCheckIn: (checkIn: Omit<CheckIn, 'id'>) => void;
+  onSaveCheckIn: (checkIn: Omit<CheckIn, 'id'>) => Promise<void> | void;
   onRequireAuth: () => void;
   language: Language;
   userId: string;
@@ -44,18 +44,33 @@ export const MindStatusAssessmentView: React.FC<MindStatusAssessmentViewProps> =
   const [note, setNote] = useState<string>('');
   const [showSuccess, setShowSuccess] = useState<boolean>(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
-  const localDate = (() => {
-    const now = new Date();
-    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-  })();
+  const [clock, setClock] = useState(() => new Date());
+  useEffect(() => {
+    const timer = window.setInterval(() => setClock(new Date()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const dhakaDateParts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Dhaka',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    hourCycle: 'h23'
+  }).formatToParts(clock);
+  const dhakaValues = Object.fromEntries(dhakaDateParts.map(part => [part.type, part.value]));
+  const localDate = `${dhakaValues.year}-${dhakaValues.month}-${dhakaValues.day}`;
+  const canSubmitCheckIn = Number(dhakaValues.hour) >= 10;
   const todaysCheckIn = checkIns.find(checkIn => checkIn.date === localDate);
   const nextCheckInDate = (() => {
-    const tomorrow = new Date();
-    tomorrow.setHours(24, 0, 0, 0);
+    const tomorrow = new Date(`${localDate}T00:00:00.000Z`);
+    tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+    tomorrow.setUTCHours(4);
     return new Intl.DateTimeFormat(language === 'bn' ? 'bn-BD' : undefined, {
       dateStyle: 'medium',
       timeStyle: 'short',
+      timeZone: 'Asia/Dhaka',
     }).format(tomorrow);
   })();
   const formatCheckInTime = (timestamp?: string) => {
@@ -96,7 +111,7 @@ export const MindStatusAssessmentView: React.FC<MindStatusAssessmentViewProps> =
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isSaving) return;
     if (userId === 'guest') {
@@ -112,10 +127,12 @@ export const MindStatusAssessmentView: React.FC<MindStatusAssessmentViewProps> =
       if (!shouldUpdate) return;
     }
     setIsSaving(true);
+    setSaveError(null);
+    setShowSuccess(false);
     const currentMoodLabel = moodEmojis.find(m => m.value === mood)?.label || 'Good';
 
     try {
-      onSaveCheckIn({
+      await onSaveCheckIn({
         userId,
         date: localDate,
         mood,
@@ -132,6 +149,10 @@ export const MindStatusAssessmentView: React.FC<MindStatusAssessmentViewProps> =
       setShowSuccess(true);
       setIsHistoryOpen(true);
       setTimeout(() => setShowSuccess(false), 4000);
+    } catch (error) {
+      setSaveError(error instanceof Error
+        ? error.message
+        : (isBn ? 'চেক-ইন সংরক্ষণ করা যায়নি।' : 'The check-in could not be saved.'));
     } finally {
       setIsSaving(false);
     }
@@ -153,6 +174,20 @@ export const MindStatusAssessmentView: React.FC<MindStatusAssessmentViewProps> =
         <div className="p-4 bg-emerald-50 dark:bg-emerald-950 border border-emerald-200 dark:border-emerald-800 rounded-2xl text-xs font-semibold text-emerald-800 dark:text-emerald-200 flex items-center gap-2 animate-fade-in shadow-sm">
           <CheckCircle className="w-5 h-5 text-emerald-600 shrink-0" />
           <span>{t.assessment.savedSuccess}</span>
+        </div>
+      )}
+
+      {!canSubmitCheckIn && (
+        <div className="p-4 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-2xl text-sm text-amber-900 dark:text-amber-200">
+          {isBn
+            ? 'প্রতিদিন বাংলাদেশ সময় সকাল ১০টা থেকে রাত ১২টার আগে পর্যন্ত check-in দেওয়া যাবে।'
+            : 'Daily check-ins are available from 10:00 AM until midnight Bangladesh time.'}
+        </div>
+      )}
+
+      {saveError && (
+        <div role="alert" className="p-4 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 rounded-2xl text-sm text-rose-800 dark:text-rose-200">
+          {saveError}
         </div>
       )}
 
@@ -379,7 +414,7 @@ export const MindStatusAssessmentView: React.FC<MindStatusAssessmentViewProps> =
         </div>
         <button
           type="submit"
-          disabled={isSaving}
+          disabled={isSaving || !canSubmitCheckIn}
           className="w-full py-4 px-6 rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 disabled:cursor-not-allowed text-white font-bold text-sm shadow-lg shadow-emerald-600/20 transition hover:-translate-y-0.5"
         >
           {t.assessment.submitBtn}

@@ -14,6 +14,7 @@ import {
 import { Article, Language, MentalWellnessKnowledge } from '../../types';
 import { WELLNESS_ARTICLES } from '../../data/initialData';
 import { translations } from '../../data/translations';
+import { apiUrl } from '../../utils/api';
 
 interface EducationViewProps {
   language: Language;
@@ -26,22 +27,45 @@ export const EducationView: React.FC<EducationViewProps> = ({ language }) => {
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('All');
   const [selfCareCards, setSelfCareCards] = useState<MentalWellnessKnowledge[]>([]);
+  const [libraryLoadError, setLibraryLoadError] = useState<string | null>(null);
 
   useEffect(() => {
-    const loadSelfCareCards = () => {
+    let active = true;
+    const loadSelfCareCards = async () => {
       try {
-        const saved = localStorage.getItem('mindcare_wellness_knowledge');
-        const parsed: unknown = saved ? JSON.parse(saved) : [];
-        setSelfCareCards(Array.isArray(parsed) ? parsed : []);
-      } catch {
-        setSelfCareCards([]);
+        const response = await fetch(apiUrl('/api/library-content'));
+        const data = await response.json() as {
+          error?: string;
+          knowledgeCards?: MentalWellnessKnowledge[];
+          contentInitialized?: boolean;
+        };
+        if (!response.ok) throw new Error(data.error || 'Unable to load the wellness library.');
+        if (!active) return;
+        let cards = data.knowledgeCards || [];
+        if (!data.contentInitialized) {
+          const legacy = JSON.parse(localStorage.getItem('mindcare_wellness_knowledge') || '[]') as unknown;
+          if (Array.isArray(legacy)) cards = legacy as MentalWellnessKnowledge[];
+        }
+        setSelfCareCards(cards);
+        localStorage.setItem('mindcare_wellness_knowledge', JSON.stringify(cards));
+        setLibraryLoadError(null);
+      } catch (error) {
+        if (!active) return;
+        try {
+          const parsed = JSON.parse(localStorage.getItem('mindcare_wellness_knowledge') || '[]') as unknown;
+          setSelfCareCards(Array.isArray(parsed) ? parsed as MentalWellnessKnowledge[] : []);
+        } catch {
+          setSelfCareCards([]);
+        }
+        setLibraryLoadError(error instanceof Error ? error.message : 'The wellness library could not be loaded.');
       }
     };
 
-    loadSelfCareCards();
+    void loadSelfCareCards();
     window.addEventListener('storage', loadSelfCareCards);
     window.addEventListener('mindcare-library-updated', loadSelfCareCards);
     return () => {
+      active = false;
       window.removeEventListener('storage', loadSelfCareCards);
       window.removeEventListener('mindcare-library-updated', loadSelfCareCards);
     };
@@ -68,6 +92,11 @@ export const EducationView: React.FC<EducationViewProps> = ({ language }) => {
   return (
     <div className="max-w-6xl mx-auto space-y-8 pb-16">
       {/* Header */}
+      {libraryLoadError && (
+        <div role="alert" className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+          {isBn ? `লাইব্রেরির সর্বশেষ তথ্য পাওয়া যায়নি: ${libraryLoadError}` : `Latest library content could not be loaded: ${libraryLoadError}`}
+        </div>
+      )}
       <div className="rounded-3xl border border-slate-200 bg-white p-6 text-center dark:border-slate-700 dark:bg-slate-800 sm:p-9">
         <div className="mx-auto max-w-2xl space-y-3">
           <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white sm:text-3xl">

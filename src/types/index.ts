@@ -16,13 +16,14 @@ export interface User {
   theme: Theme;
   role: Role;
   adminToken?: string;
+  userToken?: string;
   createdAt: string;
   streakDays: number;
+  moodOptions?: string[];
 }
 
 export interface ConsentSettings {
   aiMemoryConsent: boolean;
-  journalAnalysisConsent: boolean;
   analyticsConsent: boolean;
   lastUpdated: string;
 }
@@ -90,6 +91,7 @@ export interface ScreeningAttempt {
   flaggedSafetyQuestion?: boolean;
   isManualRefresh?: boolean;
   cycleAnchorDate?: string;
+  createdAt?: string;
 }
 
 export interface JournalEntry {

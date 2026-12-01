@@ -6,6 +6,9 @@
   :root {
     --font-sans: 'Plus Jakarta Sans', 'Noto Sans Bengali', system-ui, -apple-system, sans-serif;
     --font-bengali: 'Noto Sans Bengali', 'Plus Jakarta Sans', system-ui, sans-serif;
+    --mc-page-bg: #f2f8f5;
+    --mc-page-bg-dark: #0f172a;
+    --mc-primary-600: #059669;
   }
 
   @layer components {
@@ -16,13 +19,13 @@
 
   body {
     font-family: var(--font-sans);
-    background: #f2f8f5;
+    background: var(--mc-page-bg, #f2f8f5);
     color: #24352f;
     transition: background-color 200ms ease, color 200ms ease;
   }
 
   html.dark body {
-    background: #0f172a;
+    background: var(--mc-page-bg-dark, #0f172a);
     color: #f1f5f9;
   }
 
@@ -40,11 +43,11 @@
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(16, 185, 129, 0.2);
+  background: color-mix(in srgb, var(--mc-primary-600, #059669) 24%, transparent);
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(16, 185, 129, 0.4);
+  background: color-mix(in srgb, var(--mc-primary-600, #059669) 42%, transparent);
 }
 
 /* Pulse animation for breathing circle */

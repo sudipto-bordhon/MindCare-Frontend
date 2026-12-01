@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import { 
   Shield, 
   ShieldAlert,
@@ -35,19 +35,29 @@ import {
   Pencil,
   RotateCcw,
   KeyRound,
-  Heart
+  Heart,
+  Palette
 } from 'lucide-react';
-import { User, AuditEvent, JournalEntry, Language, MentalWellnessKnowledge, WellnessActivity, AmbientSoundscape, CheckIn, ScreeningAttempt, ChatMessage, ScreeningInstrument } from '../../types';
-import { DEMO_USERS, INITIAL_AUDIT_LOGS, INITIAL_AMBIENT_SOUNDSCAPES, mergeAmbientSoundscapes, SCREENING_INSTRUMENTS, WELLNESS_ACTIVITIES } from '../../data/initialData';
+import { User, JournalEntry, Language, MentalWellnessKnowledge, WellnessActivity, AmbientSoundscape, CheckIn, ScreeningAttempt, ScreeningInstrument } from '../../types';
+import { DEMO_USERS, INITIAL_AMBIENT_SOUNDSCAPES, mergeAmbientSoundscapes, SCREENING_INSTRUMENTS, WELLNESS_ACTIVITIES } from '../../data/initialData';
 import { translations } from '../../data/translations';
 import { apiUrl } from '../../utils/api';
+import type { SiteTheme } from '../../utils/siteTheme';
 import { AIKeysPanel } from './AIKeysPanel';
 import { AdminSupportPanels } from './AdminSupportPanels';
 import { DonationSettingsPanel } from './DonationSettingsPanel';
+import { SiteThemePanel } from './SiteThemePanel';
+
+const AdminWebsiteProjectReport = lazy(() => import('./AdminWebsiteProjectReport')
+  .then(module => ({ default: module.AdminWebsiteProjectReport })));
+const AdminWebsiteQuickSummary = lazy(() => import('./AdminWebsiteQuickSummary')
+  .then(module => ({ default: module.AdminWebsiteQuickSummary })));
 
 interface AdminPanelViewProps {
   currentUser: User | null;
   language: Language;
+  siteTheme: SiteTheme;
+  onSiteThemeApplied: (theme: SiteTheme) => void;
 }
 
 const AUDIO_CONTENT_TYPES: Record<string, string> = {
@@ -62,23 +72,85 @@ const AUDIO_CONTENT_TYPES: Record<string, string> = {
   webm: 'audio/webm',
 };
 
+const DEFAULT_ADMIN_PROMPT = `You are MindCare's wellness chatbot, an empathetic, supportive, and non-judgmental wellness companion.
+Clinical boundaries:
+1. NOT a doctor or clinician. Never diagnose or prescribe medication.
+2. Low-risk evidence-based relaxation guidance only.
+3. Prompt escalation to 16122 / 999 on self-harm indicators.`;
+
+interface AdminAuditRecord {
+  id: string;
+  actorId: string;
+  actorRole: string;
+  action: string;
+  resourceType: string;
+  targetId: string;
+  timestamp: string;
+}
+
+interface AdminChatUser {
+  userId: string;
+  name: string;
+  email: string;
+  sessionCount: number;
+  latestUpdatedAt: number;
+}
+
+interface AdminChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  timestamp: string;
+  isCrisis?: boolean;
+  source?: string;
+}
+
+interface AdminChatSession {
+  id: string;
+  title: string;
+  updatedAt: number;
+  messages: AdminChatMessage[];
+}
+
+interface AdminContentResult {
+  knowledgeCards?: MentalWellnessKnowledge[];
+  activities?: WellnessActivity[];
+  screeningInstruments?: ScreeningInstrument[];
+  safetyPrompt?: string;
+  contentInitialized?: boolean;
+}
+
 export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
   currentUser,
   language,
+  siteTheme,
+  onSiteThemeApplied,
 }) => {
   const t = translations[language];
   const isBn = language === 'bn';
 
-  const [activeTab, setActiveTab] = useState<'metrics' | 'users' | 'journal' | 'stress' | 'chats' | 'knowledge' | 'activities' | 'instruments' | 'audit' | 'about-team' | 'crisis-helplines' | 'ai-keys' | 'donations'>('metrics');
+  const [activeTab, setActiveTab] = useState<'metrics' | 'users' | 'journal' | 'stress' | 'chats' | 'knowledge' | 'activities' | 'instruments' | 'audit' | 'about-team' | 'crisis-helplines' | 'ai-keys' | 'donations' | 'website-colors' | 'website-guide' | 'website-summary'>('metrics');
   const [futureFeatureNotice, setFutureFeatureNotice] = useState<'specialists' | 'clinics' | null>(null);
   const [allJournalEntries, setAllJournalEntries] = useState<JournalEntry[]>([]);
   const [allCheckIns, setAllCheckIns] = useState<CheckIn[]>([]);
   const [allScreenings, setAllScreenings] = useState<ScreeningAttempt[]>([]);
-  const [chatUsers, setChatUsers] = useState<{ user: User; messages: ChatMessage[] }[]>([]);
+  const [auditEvents, setAuditEvents] = useState<AdminAuditRecord[]>([]);
+  const [chatUsers, setChatUsers] = useState<AdminChatUser[]>([]);
+  const [chatUsersPage, setChatUsersPage] = useState(1);
+  const [chatUsersTotal, setChatUsersTotal] = useState(0);
+  const [chatUsersLoading, setChatUsersLoading] = useState(false);
+  const [chatHistoryError, setChatHistoryError] = useState<string | null>(null);
+  const [selectedChatUser, setSelectedChatUser] = useState<AdminChatUser | null>(null);
+  const [chatHistoryUser, setChatHistoryUser] = useState<{ id: string; name: string; email: string } | null>(null);
+  const [chatSessions, setChatSessions] = useState<AdminChatSession[]>([]);
+  const [chatSessionsPage, setChatSessionsPage] = useState(1);
+  const [chatSessionsTotal, setChatSessionsTotal] = useState(0);
+  const [chatSessionsLoading, setChatSessionsLoading] = useState(false);
   const [selectedDataUser, setSelectedDataUser] = useState<string>('all');
   const [userLoadError, setUserLoadError] = useState<string | null>(null);
-  const [journalContentVisible, setJournalContentVisible] = useState(false);
-  const [privacyNotice, setPrivacyNotice] = useState(false);
+  const [activityLoadError, setActivityLoadError] = useState<string | null>(null);
+  const [adminContentError, setAdminContentError] = useState<string | null>(null);
+  const [journalContentVisible, setJournalContentVisible] = useState(true);
   const [managedUsers, setManagedUsers] = useState<User[]>(DEMO_USERS);
   const [activityItems, setActivityItems] = useState<WellnessActivity[]>(() => {
     try {
@@ -145,45 +217,62 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
   });
   const [selectedInstrumentId, setSelectedInstrumentId] = useState<ScreeningInstrument['id']>('phq9');
 
-  useEffect(() => {
-    if (currentUser?.role !== 'admin' && currentUser?.role !== 'super_admin') return;
-    const journalEntries: JournalEntry[] = [];
-    const checkIns: CheckIn[] = [];
-    const screenings: ScreeningAttempt[] = [];
-    const chats: { user: User; messages: ChatMessage[] }[] = [];
-    for (let index = 0; index < localStorage.length; index += 1) {
-      const key = localStorage.key(index);
-      if (!key) continue;
-      try {
-        const stored = JSON.parse(localStorage.getItem(key) || '[]');
-        if (key.startsWith('mindcare_journal_') && Array.isArray(stored)) {
-          journalEntries.push(...stored);
-        }
-        if (key.startsWith('mindcare_checkins_') && Array.isArray(stored)) {
-          checkIns.push(...stored);
-        }
-        if (key.startsWith('mindcare_screenings_') && Array.isArray(stored)) {
-          screenings.push(...stored);
-        }
-        if (key.startsWith('mindcare_chat_') && stored?.messages && Array.isArray(stored.messages)) {
-          const userId = key.replace('mindcare_chat_', '');
-          const user = managedUsers.find(item => item.id === userId);
-          if (user) chats.push({ user, messages: stored.messages });
-        }
-      } catch {
-        console.warn('Unable to read a user activity storage record for admin review.');
-      }
-    }
-    setAllJournalEntries(journalEntries.sort((a, b) => (b.createdAt || b.date).localeCompare(a.createdAt || a.date)));
-    setAllCheckIns(checkIns);
-    setAllScreenings(screenings);
-    setChatUsers(chats);
-  }, [currentUser?.role, managedUsers]);
-
   const adminHeaders = {
     'Content-Type': 'application/json',
     'x-admin-token': currentUser?.adminToken || '',
   };
+
+  const updateAdminContent = useCallback(async (patch: AdminContentResult): Promise<AdminContentResult> => {
+    const response = await fetch(apiUrl('/api/admin/content'), {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-admin-token': currentUser?.adminToken || '',
+      },
+      body: JSON.stringify(patch),
+    });
+    const data = await response.json() as AdminContentResult & { error?: string };
+    if (!response.ok) throw new Error(data.error || 'Admin content could not be saved.');
+    return data;
+  }, [currentUser?.adminToken]);
+
+  const loadUserActivity = async () => {
+    try {
+      const response = await fetch(apiUrl('/api/admin/user-activity'), {
+        headers: adminHeaders
+      });
+      const data = await response.json() as {
+        error?: string;
+        checkIns?: CheckIn[];
+        screenings?: ScreeningAttempt[];
+        journalEntries?: JournalEntry[];
+      };
+      if (!response.ok) throw new Error(data.error || 'Unable to load user activity.');
+      setAllCheckIns(data.checkIns || []);
+      setAllScreenings(data.screenings || []);
+      setAllJournalEntries(data.journalEntries || []);
+      setActivityLoadError(null);
+    } catch (error) {
+      setActivityLoadError(error instanceof Error
+        ? error.message
+        : (isBn ? 'ব্যবহারকারীর ডেটা লোড করা যায়নি।' : 'Unable to load user records.'));
+    }
+  };
+
+  useEffect(() => {
+    if (currentUser?.role === 'admin' || currentUser?.role === 'super_admin') {
+      void loadUserActivity();
+    }
+  }, [currentUser?.role, currentUser?.adminToken]);
+
+  useEffect(() => {
+    if (
+      activeTab === 'journal'
+      && (currentUser?.role === 'admin' || currentUser?.role === 'super_admin')
+    ) {
+      void loadUserActivity();
+    }
+  }, [activeTab, currentUser?.role, currentUser?.adminToken]);
 
   useEffect(() => {
     if (currentUser?.role !== 'admin' && currentUser?.role !== 'super_admin') return;
@@ -222,72 +311,171 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
     if (currentUser?.role === 'admin' || currentUser?.role === 'super_admin') loadManagedUsers();
   }, [currentUser?.role]);
 
-  const [aiSystemPrompt, setAiSystemPrompt] = useState(
-    `You are MindCare's wellness chatbot, an empathetic, supportive, and non-judgmental wellness companion.
-Clinical boundaries:
-1. NOT a doctor or clinician. Never diagnose or prescribe medication.
-2. Low-risk evidence-based relaxation guidance only.
-3. Prompt escalation to 16122 / 999 on self-harm indicators.`
-  );
+  const [aiSystemPrompt, setAiSystemPrompt] = useState(DEFAULT_ADMIN_PROMPT);
   const [promptSaved, setPromptSaved] = useState(false);
+  const [instrumentSaveMessage, setInstrumentSaveMessage] = useState('');
   const [userSearch, setUserSearch] = useState('');
   const [lastUpdated, setLastUpdated] = useState(new Date());
 
-  const adminStats = useMemo(() => {
-    let checkInCount = 0;
-    let screeningCount = 0;
-    let journalCount = allJournalEntries.length;
-    let activeUsers = 0;
-
-    for (let index = 0; index < localStorage.length; index += 1) {
-      const key = localStorage.key(index);
-      if (!key) continue;
+  useEffect(() => {
+    if (currentUser?.role !== 'admin' && currentUser?.role !== 'super_admin') return;
+    let active = true;
+    const loadContent = async () => {
       try {
-        if (key.startsWith('mindcare_checkins_')) {
-          const records = JSON.parse(localStorage.getItem(key) || '[]');
-          if (Array.isArray(records)) {
-            checkInCount += records.length;
-            if (records.length > 0) activeUsers += 1;
-          }
-        }
-        if (key.startsWith('mindcare_screenings_')) {
-          const records = JSON.parse(localStorage.getItem(key) || '[]');
-          if (Array.isArray(records)) screeningCount += records.length;
-        }
-        if (key.startsWith('mindcare_journal_')) {
-          const records = JSON.parse(localStorage.getItem(key) || '[]');
-          if (Array.isArray(records)) journalCount += records.length;
-        }
-      } catch {
-        // Ignore malformed local records while keeping the dashboard available.
-      }
-    }
+        const response = await fetch(apiUrl('/api/admin/content'), { headers: adminHeaders });
+        const data = await response.json() as AdminContentResult & { error?: string };
+        if (!response.ok) throw new Error(data.error || 'Admin content could not be loaded.');
+        if (!active) return;
 
-    return {
-      users: Math.max(managedUsers.length, activeUsers),
-      checkIns: checkInCount,
-      screenings: screeningCount,
-      journals: journalCount,
+        const storedKnowledge = (() => {
+          try { return JSON.parse(localStorage.getItem('mindcare_wellness_knowledge') || '[]') as MentalWellnessKnowledge[]; }
+          catch { return []; }
+        })();
+        const storedActivities = (() => {
+          try { return JSON.parse(localStorage.getItem('mindcare_custom_activities') || '[]') as WellnessActivity[]; }
+          catch { return []; }
+        })();
+        const storedInstruments = (() => {
+          try {
+            const parsed = JSON.parse(localStorage.getItem('mindcare_screening_instruments') || 'null');
+            return Array.isArray(parsed) && parsed.length ? parsed as ScreeningInstrument[] : SCREENING_INSTRUMENTS;
+          } catch { return SCREENING_INSTRUMENTS; }
+        })();
+        const migration: AdminContentResult = {};
+
+        const knowledge = data.contentInitialized ? data.knowledgeCards || [] : storedKnowledge;
+        const activities = data.contentInitialized ? data.activities || [] : storedActivities;
+        const instruments = data.contentInitialized
+          ? data.screeningInstruments || []
+          : storedInstruments;
+        if (!data.contentInitialized && storedKnowledge.length) migration.knowledgeCards = storedKnowledge;
+        if (!data.contentInitialized && storedActivities.length) migration.activities = storedActivities;
+        if (!data.contentInitialized) migration.screeningInstruments = instruments;
+
+        setKnowledgeCards(knowledge);
+        setActivityItems(activities);
+        setInstrumentDrafts(instruments);
+        localStorage.setItem('mindcare_wellness_knowledge', JSON.stringify(knowledge));
+        localStorage.setItem('mindcare_custom_activities', JSON.stringify(activities));
+        localStorage.setItem('mindcare_screening_instruments', JSON.stringify(instruments));
+        if (data.safetyPrompt) setAiSystemPrompt(data.safetyPrompt);
+        else migration.safetyPrompt = DEFAULT_ADMIN_PROMPT;
+
+        if (Object.keys(migration).length) await updateAdminContent(migration);
+        if (active) setAdminContentError(null);
+      } catch (error) {
+        if (active) setAdminContentError(error instanceof Error ? error.message : 'Admin content could not be loaded.');
+      }
     };
-  }, [allJournalEntries, managedUsers.length]);
+    void loadContent();
+    return () => { active = false; };
+  }, [currentUser?.role, currentUser?.adminToken, updateAdminContent]);
+
+  useEffect(() => {
+    if (activeTab !== 'audit' || (currentUser?.role !== 'admin' && currentUser?.role !== 'super_admin')) return;
+    let active = true;
+    const loadAudit = async () => {
+      try {
+        const response = await fetch(apiUrl('/api/admin/audit-log'), { headers: adminHeaders });
+        const data = await response.json() as { error?: string; events?: AdminAuditRecord[] };
+        if (!response.ok) throw new Error(data.error || 'Audit log could not be loaded.');
+        if (active) setAuditEvents(data.events || []);
+      } catch (error) {
+        if (active) setAdminContentError(error instanceof Error ? error.message : 'Audit log could not be loaded.');
+      }
+    };
+    void loadAudit();
+    return () => { active = false; };
+  }, [activeTab, currentUser?.role, currentUser?.adminToken]);
+
+  useEffect(() => {
+    if (activeTab !== 'chats' || (currentUser?.role !== 'admin' && currentUser?.role !== 'super_admin')) return;
+    let active = true;
+    const loadChatUsers = async () => {
+      setChatUsersLoading(true);
+      setChatHistoryError(null);
+      try {
+        const response = await fetch(apiUrl(`/api/admin/chats?page=${chatUsersPage}`), { headers: adminHeaders });
+        const data = await response.json() as { error?: string; users?: AdminChatUser[]; total?: number };
+        if (!response.ok) throw new Error(data.error || 'Chat users could not be loaded.');
+        if (active) {
+          setChatUsers(data.users || []);
+          setChatUsersTotal(data.total || 0);
+        }
+      } catch (error) {
+        if (active) setChatHistoryError(error instanceof Error ? error.message : 'Chat users could not be loaded.');
+      } finally {
+        if (active) setChatUsersLoading(false);
+      }
+    };
+    void loadChatUsers();
+    return () => { active = false; };
+  }, [activeTab, chatUsersPage, currentUser?.role, currentUser?.adminToken]);
+
+  useEffect(() => {
+    if (activeTab !== 'chats' || !selectedChatUser
+      || (currentUser?.role !== 'admin' && currentUser?.role !== 'super_admin')) return;
+    let active = true;
+    const loadChatHistory = async () => {
+      setChatSessionsLoading(true);
+      setChatHistoryError(null);
+      try {
+        const response = await fetch(
+          apiUrl(`/api/admin/chats/${encodeURIComponent(selectedChatUser.userId)}?page=${chatSessionsPage}`),
+          { headers: adminHeaders }
+        );
+        const data = await response.json() as {
+          error?: string;
+          user?: { id: string; name: string; email: string };
+          sessions?: AdminChatSession[];
+          total?: number;
+        };
+        if (!response.ok) throw new Error(data.error || 'Chat history could not be loaded.');
+        if (active) {
+          setChatHistoryUser(data.user || null);
+          setChatSessions(data.sessions || []);
+          setChatSessionsTotal(data.total || 0);
+        }
+      } catch (error) {
+        if (active) setChatHistoryError(error instanceof Error ? error.message : 'Chat history could not be loaded.');
+      } finally {
+        if (active) setChatSessionsLoading(false);
+      }
+    };
+    void loadChatHistory();
+    return () => { active = false; };
+  }, [activeTab, chatSessionsPage, currentUser?.role, currentUser?.adminToken, selectedChatUser?.userId]);
+
+  const adminStats = useMemo(() => {
+    return {
+      users: managedUsers.length,
+      checkIns: allCheckIns.length,
+      screenings: allScreenings.length,
+      journals: allJournalEntries.length,
+    };
+  }, [allCheckIns.length, allJournalEntries.length, allScreenings.length, managedUsers.length]);
 
   const getUserRecordCount = (prefix: string, userId: string): number => {
-    try {
-      const saved = localStorage.getItem(`mindcare_${prefix}_${userId}`);
-      const records = saved ? JSON.parse(saved) : [];
-      return Array.isArray(records) ? records.length : 0;
-    } catch {
-      return 0;
-    }
+    if (prefix === 'checkins') return allCheckIns.filter(entry => entry.userId === userId).length;
+    if (prefix === 'screenings') return allScreenings.filter(entry => entry.userId === userId).length;
+    if (prefix === 'journal') return allJournalEntries.filter(entry => entry.userId === userId).length;
+    return 0;
   };
 
   const visibleDemoUsers = managedUsers.filter(user => {
     const query = userSearch.trim().toLowerCase();
     return !query || user.name.toLowerCase().includes(query) || user.email.toLowerCase().includes(query);
   });
-  const visibleJournalEntries = allJournalEntries.filter(entry => selectedDataUser === 'all' || entry.userId === selectedDataUser);
-  const visibleCheckIns = allCheckIns.filter(entry => selectedDataUser === 'all' || entry.userId === selectedDataUser);
-  const visibleChatUsers = chatUsers.filter(item => selectedDataUser === 'all' || item.user.id === selectedDataUser);
+  const searchUserIds = new Set(visibleDemoUsers.map(user => user.id));
+  const matchesDataUser = (userId: string) =>
+    (selectedDataUser === 'all' || userId === selectedDataUser)
+    && (!userSearch.trim() || searchUserIds.has(userId));
+  const visibleJournalEntries = allJournalEntries.filter(entry => matchesDataUser(entry.userId));
+  const visibleCheckIns = allCheckIns.filter(entry => matchesDataUser(entry.userId));
+  const visibleScreenings = allScreenings.filter(entry => matchesDataUser(entry.userId));
+  const visibleDataUsers = managedUsers.filter(user =>
+    user.role !== 'super_admin' && matchesDataUser(user.id)
+  );
 
   const getWeeklyStats = (userId: string) => {
     const records = allCheckIns
@@ -306,15 +494,21 @@ Clinical boundaries:
   const refreshAdminData = async () => {
     setLastUpdated(new Date());
     window.dispatchEvent(new Event('storage'));
-    await loadManagedUsers();
+    await Promise.all([loadManagedUsers(), loadUserActivity()]);
   };
 
-  const handleSavePrompt = () => {
-    setPromptSaved(true);
-    setTimeout(() => setPromptSaved(false), 2500);
+  const handleSavePrompt = async () => {
+    try {
+      await updateAdminContent({ safetyPrompt: aiSystemPrompt });
+      setPromptSaved(true);
+      setTimeout(() => setPromptSaved(false), 2500);
+      setAdminContentError(null);
+    } catch (error) {
+      setAdminContentError(error instanceof Error ? error.message : 'Safety guidance could not be saved.');
+    }
   };
 
-  const handleAddKnowledge = (event: React.FormEvent) => {
+  const handleAddKnowledge = async (event: React.FormEvent) => {
     event.preventDefault();
     setKnowledgeFormError(null);
     const titleEn = knowledgeForm.titleEn.trim();
@@ -346,11 +540,14 @@ Clinical boundaries:
       : [card, ...knowledgeCards];
 
     try {
-      localStorage.setItem('mindcare_wellness_knowledge', JSON.stringify(updated));
-      setKnowledgeCards(updated);
+      const saved = await updateAdminContent({ knowledgeCards: updated });
+      const savedCards = saved.knowledgeCards || updated;
+      localStorage.setItem('mindcare_wellness_knowledge', JSON.stringify(savedCards));
+      setKnowledgeCards(savedCards);
       window.dispatchEvent(new Event('mindcare-library-updated'));
       setKnowledgeForm({ titleEn: '', titleBn: '', contentEn: '', contentBn: '', category: 'Self-care' });
       setEditingKnowledgeId(null);
+      setAdminContentError(null);
     } catch {
       setKnowledgeFormError(isBn
         ? 'Card সংরক্ষণ করা যায়নি। আবার চেষ্টা করুন।'
@@ -358,11 +555,17 @@ Clinical boundaries:
     }
   };
 
-  const handleDeleteKnowledge = (id: string) => {
+  const handleDeleteKnowledge = async (id: string) => {
     const updated = knowledgeCards.filter(card => card.id !== id);
-    setKnowledgeCards(updated);
-    localStorage.setItem('mindcare_wellness_knowledge', JSON.stringify(updated));
-    window.dispatchEvent(new Event('mindcare-library-updated'));
+    try {
+      const saved = await updateAdminContent({ knowledgeCards: updated });
+      const savedCards = saved.knowledgeCards || updated;
+      setKnowledgeCards(savedCards);
+      localStorage.setItem('mindcare_wellness_knowledge', JSON.stringify(savedCards));
+      window.dispatchEvent(new Event('mindcare-library-updated'));
+    } catch (error) {
+      setAdminContentError(error instanceof Error ? error.message : 'The card could not be deleted.');
+    }
   };
 
   const startKnowledgeEdit = (card: MentalWellnessKnowledge) => {
@@ -391,7 +594,7 @@ Clinical boundaries:
     const response = await fetch(apiUrl(`/api/admin/users/${user.id}`), { method: 'DELETE', headers: adminHeaders });
     if (response.ok) {
       ['checkins', 'journal', 'screenings', 'moods'].forEach(type => localStorage.removeItem(`mindcare_${type}_${user.id}`));
-      await loadManagedUsers();
+      await Promise.all([loadManagedUsers(), loadUserActivity()]);
     }
   };
 
@@ -419,27 +622,35 @@ Clinical boundaries:
     };
     const updated = [activity, ...activityItems];
     try {
-      await new Promise<void>(resolve => window.setTimeout(resolve, 0));
-      localStorage.setItem('mindcare_custom_activities', JSON.stringify(updated));
+      const saved = await updateAdminContent({ activities: updated });
+      const savedActivities = saved.activities || updated;
+      localStorage.setItem('mindcare_custom_activities', JSON.stringify(savedActivities));
       window.dispatchEvent(new Event('mindcare-library-updated'));
-      setActivityItems(updated);
+      setActivityItems(savedActivities);
       setActivityForm({ titleEn: '', titleBn: '', descriptionEn: '', descriptionBn: '', durationMinutes: '5', category: 'mindfulness' });
       setActivityTouched({ titleEn: false, descriptionEn: false, durationMinutes: false });
       setActivityPublishSuccess(true);
-    } catch {
+      setAdminContentError(null);
+    } catch (error) {
       setActivityPublishError(isBn
-        ? 'Activity প্রকাশ করা যায়নি। আবার চেষ্টা করুন।'
-        : 'Could not publish the activity. Please try again.');
+        ? `Activity প্রকাশ করা যায়নি। ${error instanceof Error ? error.message : 'আবার চেষ্টা করুন।'}`
+        : `Could not publish the activity. ${error instanceof Error ? error.message : 'Please try again.'}`);
     } finally {
       setActivityPublishing(false);
     }
   };
 
-  const handleDeleteActivity = (id: string) => {
+  const handleDeleteActivity = async (id: string) => {
     const updated = activityItems.filter(activity => activity.id !== id);
-    setActivityItems(updated);
-    localStorage.setItem('mindcare_custom_activities', JSON.stringify(updated));
-    window.dispatchEvent(new Event('mindcare-library-updated'));
+    try {
+      const saved = await updateAdminContent({ activities: updated });
+      const savedActivities = saved.activities || updated;
+      setActivityItems(savedActivities);
+      localStorage.setItem('mindcare_custom_activities', JSON.stringify(savedActivities));
+      window.dispatchEvent(new Event('mindcare-library-updated'));
+    } catch (error) {
+      setAdminContentError(error instanceof Error ? error.message : 'The activity could not be deleted.');
+    }
   };
 
   const handleAddSoundscape = async (event: React.FormEvent) => {
@@ -606,23 +817,36 @@ Clinical boundaries:
     }));
   };
 
-  const saveInstrumentDrafts = () => {
-    localStorage.setItem('mindcare_screening_instruments', JSON.stringify(instrumentDrafts));
-    window.dispatchEvent(new Event('storage'));
+  const saveInstrumentDrafts = async () => {
+    setInstrumentSaveMessage('');
+    try {
+      const saved = await updateAdminContent({ screeningInstruments: instrumentDrafts });
+      const instruments = saved.screeningInstruments || instrumentDrafts;
+      setInstrumentDrafts(instruments);
+      localStorage.setItem('mindcare_screening_instruments', JSON.stringify(instruments));
+      window.dispatchEvent(new Event('mindcare-screening-instruments-updated'));
+      setInstrumentSaveMessage(isBn ? 'Database-এ সংরক্ষিত হয়েছে।' : 'Saved to the database.');
+    } catch (error) {
+      setInstrumentSaveMessage(error instanceof Error ? error.message : 'Screening tools could not be saved.');
+    }
   };
 
-  const handleDeleteJournalEntry = (entry: JournalEntry) => {
-    if (!privacyNotice || !window.confirm(isBn
-      ? 'ব্যবহারকারীর স্পষ্ট সম্মতি ছাড়া ব্যক্তিগত journal মুছবেন না। আপনি কি নিশ্চিত?'
-      : 'Journal deletion requires documented user consent. Continue?')) return;
-    const key = `mindcare_journal_${entry.userId}`;
+  const handleDeleteJournalEntry = async (entry: JournalEntry) => {
+    if (!window.confirm(isBn
+      ? 'এই journal entry স্থায়ীভাবে মুছে ফেলবেন?'
+      : 'Permanently delete this journal entry?')) return;
     try {
-      const current = JSON.parse(localStorage.getItem(key) || '[]');
-      const updated = Array.isArray(current) ? current.filter((item: JournalEntry) => item.id !== entry.id) : [];
-      localStorage.setItem(key, JSON.stringify(updated));
+      const response = await fetch(apiUrl(`/api/admin/journal/${encodeURIComponent(entry.id)}`), {
+        method: 'DELETE',
+        headers: adminHeaders
+      });
+      const data = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(data.error || 'Unable to delete journal entry.');
       setAllJournalEntries(items => items.filter(item => item.id !== entry.id));
-    } catch {
-      console.warn('Unable to delete the selected journal entry.');
+    } catch (error) {
+      setActivityLoadError(error instanceof Error
+        ? error.message
+        : (isBn ? 'জার্নাল মোছা যায়নি।' : 'Journal entry could not be deleted.'));
     }
   };
 
@@ -639,6 +863,7 @@ Clinical boundaries:
     { id: 'ai-keys' as const, label: isBn ? 'AI API Keys' : 'AI API keys', icon: KeyRound, description: isBn ? 'AI provider keys পরিচালনা' : 'Manage AI provider keys' },
     { id: 'crisis-helplines' as const, label: isBn ? 'জরুরি হেল্পলাইন' : 'Crisis helplines', icon: ShieldAlert, description: isBn ? 'সহায়তা নম্বর পরিচালনা' : 'Manage support contacts' },
     { id: 'donations' as const, label: isBn ? 'ডোনেশন' : 'Donations', icon: Heart, description: isBn ? 'bKash নম্বর ও বাটন' : 'Manage bKash number and button' },
+    { id: 'website-colors' as const, label: isBn ? 'ওয়েবসাইটের রং' : 'Website colors', icon: Palette, description: isBn ? 'Global theme পরিচালনা' : 'Manage global theme' },
     { id: 'about-team' as const, label: isBn ? 'About টিম' : 'About team', icon: Users, description: isBn ? '৩টি প্রোফাইল পরিচালনা' : 'Manage three profiles' },
     { id: 'instruments' as const, label: isBn ? 'টেস্ট' : 'Tests', icon: ClipboardCheck, description: isBn ? 'স্ক্রিনিং টুলস' : 'Screening tools' },
     { id: 'audit' as const, label: isBn ? 'অডিট লগ' : 'Audit logs', icon: ShieldCheck, description: isBn ? 'নিরাপত্তা রেকর্ড' : 'Security records' },
@@ -646,6 +871,11 @@ Clinical boundaries:
 
   return (
     <div className="max-w-7xl mx-auto space-y-6 pb-16">
+      {adminContentError && (
+        <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-700 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300">
+          {adminContentError}
+        </div>
+      )}
       {futureFeatureNotice && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="future-feature-title">
           <div className="relative w-full max-w-md overflow-hidden rounded-3xl bg-white shadow-2xl dark:bg-slate-800">
@@ -741,7 +971,7 @@ Clinical boundaries:
 
       {/* Admin workspace navigation */}
       <div className="grid grid-cols-1 lg:grid-cols-[15rem_minmax(0,1fr)] gap-5 items-start">
-        <aside className="rounded-3xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 p-3 shadow-sm lg:sticky lg:top-24">
+        <aside className="rounded-3xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 p-3 shadow-sm lg:sticky lg:top-24 lg:max-h-[calc(100vh-7rem)] lg:overflow-y-auto lg:overscroll-contain">
           <nav className="flex lg:flex-col gap-1 overflow-x-auto lg:overflow-visible" aria-label="Admin navigation">
             {adminNavItems.map(item => {
               const Icon = item.icon;
@@ -897,7 +1127,7 @@ Clinical boundaries:
           {promptSaved && (
             <div className="p-3 bg-emerald-50 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-200 rounded-xl text-xs font-bold flex items-center gap-2">
               <CheckCircle className="w-4 h-4 text-emerald-600" />
-              <span>Prompt updated in memory successfully.</span>
+              <span>{isBn ? 'সেফটি নির্দেশনা database-এ সংরক্ষিত হয়েছে।' : 'Safety instructions saved to the database.'}</span>
             </div>
           )}
 
@@ -933,7 +1163,7 @@ Clinical boundaries:
             </div>
             <button
               type="button"
-              onClick={loadManagedUsers}
+              onClick={() => void Promise.all([loadManagedUsers(), loadUserActivity()])}
               className="inline-flex items-center justify-center gap-2 rounded-xl border border-emerald-200 px-3 py-2 text-xs font-bold text-emerald-700 transition hover:bg-emerald-50 dark:border-emerald-800 dark:text-emerald-300 dark:hover:bg-emerald-950/40"
             >
               <RefreshCw className="h-3.5 w-3.5" />
@@ -1005,27 +1235,32 @@ Clinical boundaries:
               {isBn ? 'ব্যবহারকারীর জার্নাল ডেটা' : 'User Journal Data'}
             </h3>
             <p className="text-xs text-slate-500 mt-1">
-              {isBn ? 'সম্মতি-নিয়ন্ত্রিত অ্যাক্সেস • মোট ' : 'Consent-gated access • Total '}{visibleJournalEntries.length} {isBn ? 'টি এন্ট্রি' : 'entries'}
+              {isBn ? 'অ্যাডমিনের জন্য দৃশ্যমান • মোট ' : 'Visible to admins • Total '}{visibleJournalEntries.length} {isBn ? 'টি এন্ট্রি' : 'entries'}
             </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              <div className="relative min-w-48 flex-1 sm:flex-none">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
+                <input
+                  value={userSearch}
+                  onChange={event => setUserSearch(event.target.value)}
+                  placeholder={isBn ? 'নাম দিয়ে জার্নাল খুঁজুন' : 'Search journals by name'}
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                />
+              </div>
               <select value={selectedDataUser} onChange={event => setSelectedDataUser(event.target.value)} className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-2.5 py-2 text-xs text-slate-700 dark:text-slate-200">
                 <option value="all">{isBn ? 'সব ব্যবহারকারী' : 'All users'}</option>
                 {managedUsers.filter(user => user.role !== 'super_admin').map(user => <option key={user.id} value={user.id}>{user.name}</option>)}
               </select>
-              <label className="inline-flex items-center gap-1.5 text-[11px] text-slate-600 dark:text-slate-300">
-                <input type="checkbox" checked={privacyNotice} onChange={event => setPrivacyNotice(event.target.checked)} />
-                {isBn ? 'সম্মতি যাচাই করেছি' : 'Consent verified'}
-              </label>
               <button type="button" onClick={() => setJournalContentVisible(value => !value)} className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 px-2.5 py-2 text-xs font-bold text-slate-600 dark:text-slate-300">
                 {journalContentVisible ? <EyeOffIcon className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                 {journalContentVisible ? (isBn ? 'লুকান' : 'Hide content') : (isBn ? 'দেখুন' : 'View content')}
               </button>
             </div>
           </div>
-          {!privacyNotice && (
-            <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-200">
-              {isBn ? 'গোপনীয়তার কারণে journal content ডিফল্টভাবে লুকানো। ব্যবহারকারীর স্পষ্ট সম্মতি যাচাই করুন।' : 'Journal content is hidden by default. Verify explicit user consent before viewing or deleting.'}
+          {activityLoadError && (
+            <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300">
+              {activityLoadError}
             </div>
           )}
           {visibleJournalEntries.length === 0 ? (
@@ -1038,13 +1273,15 @@ Clinical boundaries:
                     <h4 className="font-bold text-sm text-slate-900 dark:text-white">{entry.title}</h4>
                     <div className="flex items-center gap-2">
                       <span className="text-[11px] text-slate-500">{entry.createdAt ? new Date(entry.createdAt).toLocaleString() : entry.date}</span>
-                      {privacyNotice && <button type="button" onClick={() => handleDeleteJournalEntry(entry)} className="text-rose-600" aria-label="Delete journal entry"><Trash2 className="w-3.5 h-3.5" /></button>}
+                      <button type="button" onClick={() => handleDeleteJournalEntry(entry)} className="text-rose-600" aria-label="Delete journal entry"><Trash2 className="w-3.5 h-3.5" /></button>
                     </div>
                   </div>
-                  {privacyNotice && journalContentVisible
+                  {journalContentVisible
                     ? <p className="text-xs text-slate-600 dark:text-slate-300 whitespace-pre-wrap">{entry.content}</p>
                     : <p className="text-xs italic text-slate-400">{isBn ? 'ব্যক্তিগত content hidden' : 'Private content hidden'}</p>}
-                  <p className="text-[11px] text-emerald-600 dark:text-emerald-400">User: {entry.userId} • Mood: {entry.moodTag}</p>
+                  <p className="text-[11px] text-emerald-600 dark:text-emerald-400">
+                    {isBn ? 'ব্যবহারকারী:' : 'User:'} {managedUsers.find(user => user.id === entry.userId)?.name || entry.userId} • Mood: {entry.moodTag}
+                  </p>
                 </article>
               ))}
             </div>
@@ -1062,12 +1299,28 @@ Clinical boundaries:
               <p className="text-xs text-slate-500 mt-1">{isBn ? 'সর্বশেষ ৭টি check-in থেকে সহায়ক trend summary। এটি clinical diagnosis নয়।' : 'Supportive trend summaries from the latest seven check-ins; not a clinical diagnosis.'}</p>
             </div>
           </div>
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <div className="relative min-w-48 flex-1">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
+              <input
+                value={userSearch}
+                onChange={event => setUserSearch(event.target.value)}
+                placeholder={isBn ? 'নাম দিয়ে check-in ও test খুঁজুন' : 'Search check-ins and tests by name'}
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+              />
+            </div>
           <select value={selectedDataUser} onChange={event => setSelectedDataUser(event.target.value)} className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-2.5 py-2 text-xs text-slate-700 dark:text-slate-200">
             <option value="all">{isBn ? 'সব ব্যবহারকারী' : 'All users'}</option>
             {managedUsers.filter(user => user.role !== 'super_admin').map(user => <option key={user.id} value={user.id}>{user.name}</option>)}
           </select>
+          </div>
+          {activityLoadError && (
+            <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300">
+              {activityLoadError}
+            </div>
+          )}
           <div className="grid gap-3">
-            {managedUsers.filter(user => user.role !== 'super_admin' && (selectedDataUser === 'all' || user.id === selectedDataUser)).map(user => {
+            {visibleDataUsers.map(user => {
               const stats = getWeeklyStats(user.id);
               return (
                 <div key={user.id} className="rounded-2xl bg-slate-50 dark:bg-slate-900 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -1083,35 +1336,202 @@ Clinical boundaries:
                 </div>
               );
             })}
+            {visibleDataUsers.length === 0 && (
+              <p className="py-5 text-center text-sm text-slate-500">
+                {isBn ? 'মিল থাকা কোনো ব্যবহারকারী নেই।' : 'No users match the search.'}
+              </p>
+            )}
           </div>
+          <section className="space-y-3">
+            <h4 className="font-bold text-sm text-slate-900 dark:text-white">
+              {isBn ? 'দৈনিক check-in' : 'Daily check-ins'} ({visibleCheckIns.length})
+            </h4>
+            {visibleCheckIns.length === 0
+              ? <p className="text-xs text-slate-500">{isBn ? 'কোনো check-in পাওয়া যায়নি।' : 'No check-ins found.'}</p>
+              : visibleCheckIns.map(entry => (
+                <article key={entry.id} className="rounded-xl bg-slate-50 p-3 text-xs dark:bg-slate-900">
+                  <p className="font-bold text-slate-900 dark:text-white">
+                    {managedUsers.find(user => user.id === entry.userId)?.name || entry.userId} • {entry.date}
+                  </p>
+                  <p className="mt-1 text-slate-600 dark:text-slate-300">
+                    Mood {entry.mood}/5 • Stress {entry.stressLevel}/10 • Sleep {entry.sleepHours}h • Energy {entry.energyLevel}/10
+                  </p>
+                  {entry.optionalNote && <p className="mt-1 whitespace-pre-wrap text-slate-500">{entry.optionalNote}</p>}
+                </article>
+              ))}
+          </section>
+          <section className="space-y-3">
+            <h4 className="font-bold text-sm text-slate-900 dark:text-white">
+              {isBn ? 'মানসিক স্বাস্থ্য test' : 'Mental-health tests'} ({visibleScreenings.length})
+            </h4>
+            {visibleScreenings.length === 0
+              ? <p className="text-xs text-slate-500">{isBn ? 'কোনো test result পাওয়া যায়নি।' : 'No test results found.'}</p>
+              : visibleScreenings.map(entry => (
+                <article key={entry.id} className="rounded-xl bg-slate-50 p-3 text-xs dark:bg-slate-900">
+                  <p className="font-bold text-slate-900 dark:text-white">
+                    {managedUsers.find(user => user.id === entry.userId)?.name || entry.userId} • {entry.instrumentTitle} • {entry.date}
+                  </p>
+                  <p className="mt-1 text-slate-600 dark:text-slate-300">
+                    {entry.totalScore}/{entry.maxScore} • {entry.band} • {entry.recommendation}
+                  </p>
+                </article>
+              ))}
+          </section>
         </div>
       )}
 
       {activeTab === 'chats' && (
-        <div className="bg-white dark:bg-slate-800 rounded-3xl border border-slate-200 dark:border-slate-700 p-6 sm:p-8 space-y-5">
-          <div className="flex items-start gap-3">
-            <MessageSquare className="w-5 h-5 text-purple-600 mt-0.5" />
-            <div>
-              <h3 className="font-bold text-base text-slate-900 dark:text-white">{isBn ? 'Mind Assistant chat management' : 'Mind Assistant chat management'}</h3>
-              <p className="text-xs text-slate-500 mt-1">{isBn ? 'Chat content defaultভাবে গোপন থাকে; অনুমোদিত support review-এর জন্য user consent প্রয়োজন।' : 'Conversation content is private by default and requires documented consent for support review.'}</p>
+        <div className="space-y-5">
+          <div className="rounded-3xl border border-amber-200 bg-amber-50 p-5 text-xs text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100">
+            <div className="flex items-start gap-3">
+              <Eye className="mt-0.5 h-5 w-5 shrink-0" />
+              <div>
+                <h3 className="font-bold">{isBn ? 'সংবেদনশীল কথোপকথন • read-only access' : 'Sensitive conversations • read-only access'}</h3>
+                <p className="mt-1 leading-relaxed">
+                  {isBn
+                    ? 'শুধু প্রয়োজন অনুযায়ী কথোপকথন দেখুন। প্রতিটি তালিকা ও chat-history access audit log-এ রেকর্ড হয়। এই প্যানেল থেকে chat সম্পাদনা বা মুছে ফেলা যায় না।'
+                    : 'Review conversations only when needed. Every list and chat-history access is recorded in the audit log. Conversations cannot be edited or deleted from this panel.'}
+                </p>
+              </div>
             </div>
           </div>
-          <div className="space-y-3">
-            {visibleChatUsers.map(({ user, messages }) => (
-              <details key={user.id} className="rounded-2xl bg-slate-50 dark:bg-slate-900 p-4">
-                <summary className="cursor-pointer flex items-center justify-between text-sm font-bold text-slate-900 dark:text-white">
-                  <span>{user.name}</span><span className="text-[11px] text-slate-500">{messages.length} messages</span>
-                </summary>
-                <div className="mt-3 space-y-2 max-h-64 overflow-y-auto">
-                  {messages.filter(message => message.id !== 'msg_welcome').map(message => (
-                    <p key={message.id} className="rounded-xl bg-white dark:bg-slate-800 p-2.5 text-xs text-slate-700 dark:text-slate-300">
-                      <strong>{message.role === 'user' ? 'User' : 'MindCare chatbot'}:</strong> {message.content}
-                    </p>
-                  ))}
+
+          {chatHistoryError && (
+            <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-semibold text-rose-700 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300">
+              {chatHistoryError}
+            </div>
+          )}
+
+          <div className="grid gap-5 xl:grid-cols-[minmax(16rem,0.8fr)_minmax(0,1.8fr)]">
+            <section className="overflow-hidden rounded-3xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-800">
+              <header className="flex items-center justify-between gap-3 border-b border-slate-100 p-4 dark:border-slate-700">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">{isBn ? 'কথোপকথন থাকা অ্যাকাউন্ট' : 'Accounts with conversations'}</h3>
+                  <p className="mt-1 text-[11px] text-slate-500">{chatUsersTotal} {isBn ? 'টি অ্যাকাউন্ট' : 'accounts'}</p>
                 </div>
-              </details>
-            ))}
-            {visibleChatUsers.length === 0 && <p className="py-8 text-center text-sm text-slate-500">{isBn ? 'কোনো chat history নেই।' : 'No chat history available.'}</p>}
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    disabled={chatUsersPage <= 1 || chatUsersLoading}
+                    onClick={() => setChatUsersPage(page => Math.max(1, page - 1))}
+                    className="rounded-lg border border-slate-200 px-2 py-1 text-xs disabled:opacity-40 dark:border-slate-600"
+                    aria-label={isBn ? 'আগের অ্যাকাউন্ট পৃষ্ঠা' : 'Previous account page'}
+                  >‹</button>
+                  <span className="min-w-10 text-center text-[10px] text-slate-500">{chatUsersPage}/{Math.max(1, Math.ceil(chatUsersTotal / 20))}</span>
+                  <button
+                    type="button"
+                    disabled={chatUsersPage >= Math.ceil(chatUsersTotal / 20) || chatUsersLoading}
+                    onClick={() => setChatUsersPage(page => page + 1)}
+                    className="rounded-lg border border-slate-200 px-2 py-1 text-xs disabled:opacity-40 dark:border-slate-600"
+                    aria-label={isBn ? 'পরের অ্যাকাউন্ট পৃষ্ঠা' : 'Next account page'}
+                  >›</button>
+                </div>
+              </header>
+              <div className="max-h-[36rem] space-y-2 overflow-y-auto p-3">
+                {chatUsersLoading && (
+                  <p className="flex items-center gap-2 p-4 text-xs text-slate-500">
+                    <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                    {isBn ? 'অ্যাকাউন্ট লোড হচ্ছে...' : 'Loading accounts...'}
+                  </p>
+                )}
+                {!chatUsersLoading && chatUsers.length === 0 && (
+                  <p className="p-4 text-xs text-slate-500">{isBn ? 'কোনো সংরক্ষিত কথোপকথন পাওয়া যায়নি।' : 'No stored conversations found.'}</p>
+                )}
+                {chatUsers.map(user => (
+                  <button
+                    key={user.userId}
+                    type="button"
+                    onClick={() => {
+                      setSelectedChatUser(user);
+                      setChatSessionsPage(1);
+                      setChatHistoryUser(null);
+                      setChatSessions([]);
+                    }}
+                    className={`w-full rounded-2xl border p-3 text-left transition ${
+                      selectedChatUser?.userId === user.userId
+                        ? 'border-purple-300 bg-purple-50 dark:border-purple-700 dark:bg-purple-950/30'
+                        : 'border-slate-100 bg-slate-50 hover:border-slate-300 dark:border-slate-700 dark:bg-slate-900/50 dark:hover:border-slate-500'
+                    }`}
+                  >
+                    <span className="block truncate text-xs font-bold text-slate-900 dark:text-white">{user.name}</span>
+                    <span className="mt-0.5 block truncate text-[10px] text-slate-500">{user.email || user.userId}</span>
+                    <span className="mt-2 block text-[10px] text-slate-500">
+                      {user.sessionCount} {isBn ? 'টি conversation' : user.sessionCount === 1 ? 'conversation' : 'conversations'}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </section>
+
+            <section className="min-h-72 rounded-3xl border border-slate-200 bg-white p-4 sm:p-5 dark:border-slate-700 dark:bg-slate-800">
+              {selectedChatUser ? (
+                <>
+                  <header className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4 dark:border-slate-700">
+                    <div className="min-w-0">
+                      <h3 className="truncate text-sm font-bold text-slate-900 dark:text-white">{chatHistoryUser?.name || selectedChatUser.name}</h3>
+                      <p className="truncate text-[11px] text-slate-500">{chatHistoryUser?.email || selectedChatUser.email || selectedChatUser.userId}</p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-[10px] text-slate-500">{chatSessionsTotal} {isBn ? 'টি conversation' : 'conversations'}</span>
+                      <button
+                        type="button"
+                        disabled={chatSessionsPage <= 1 || chatSessionsLoading}
+                        onClick={() => setChatSessionsPage(page => Math.max(1, page - 1))}
+                        className="rounded-lg border border-slate-200 px-2 py-1 text-xs disabled:opacity-40 dark:border-slate-600"
+                        aria-label={isBn ? 'আগের conversation পৃষ্ঠা' : 'Previous conversation page'}
+                      >‹</button>
+                      <span className="min-w-10 text-center text-[10px] text-slate-500">{chatSessionsPage}/{Math.max(1, Math.ceil(chatSessionsTotal / 5))}</span>
+                      <button
+                        type="button"
+                        disabled={chatSessionsPage >= Math.ceil(chatSessionsTotal / 5) || chatSessionsLoading}
+                        onClick={() => setChatSessionsPage(page => page + 1)}
+                        className="rounded-lg border border-slate-200 px-2 py-1 text-xs disabled:opacity-40 dark:border-slate-600"
+                        aria-label={isBn ? 'পরের conversation পৃষ্ঠা' : 'Next conversation page'}
+                      >›</button>
+                    </div>
+                  </header>
+                  {chatSessionsLoading && (
+                    <p className="flex items-center gap-2 py-6 text-xs text-slate-500">
+                      <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                      {isBn ? 'কথোপকথন লোড হচ্ছে...' : 'Loading conversations...'}
+                    </p>
+                  )}
+                  {!chatSessionsLoading && chatSessions.length === 0 && (
+                    <p className="py-6 text-xs text-slate-500">{isBn ? 'এই অ্যাকাউন্টে কোনো conversation নেই।' : 'This account has no conversations.'}</p>
+                  )}
+                  <div className="max-h-[40rem] space-y-4 overflow-y-auto pr-1">
+                    {chatSessions.map(session => (
+                      <article key={session.id} className="overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-700">
+                        <h4 className="border-b border-slate-100 bg-slate-50 px-4 py-3 text-xs font-bold text-slate-800 dark:border-slate-700 dark:bg-slate-900/60 dark:text-slate-100">
+                          {session.title}
+                        </h4>
+                        <div className="space-y-3 p-3">
+                          {session.messages.map(message => (
+                            <div key={message.id} className={`rounded-xl p-3 text-xs ${
+                              message.role === 'user'
+                                ? 'bg-purple-50 text-slate-800 dark:bg-purple-950/30 dark:text-slate-100'
+                                : 'bg-slate-50 text-slate-700 dark:bg-slate-900/60 dark:text-slate-200'
+                            }`}>
+                              <div className="mb-1 flex items-center justify-between gap-3 text-[10px] font-bold text-slate-500">
+                                <span>{message.role === 'user' ? (isBn ? 'ব্যবহারকারী' : 'User') : 'MindCare Assistant'}</span>
+                                <time>{message.timestamp}</time>
+                              </div>
+                              <p className="whitespace-pre-wrap break-words leading-relaxed">{message.content}</p>
+                            </div>
+                          ))}
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+                </>
+              ) : (
+                <div className="flex h-full min-h-64 flex-col items-center justify-center text-center text-slate-500">
+                  <MessageSquare className="mb-3 h-8 w-8 text-purple-400" />
+                  <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">{isBn ? 'একটি অ্যাকাউন্ট বেছে নিন' : 'Select an account'}</p>
+                  <p className="mt-1 max-w-sm text-xs">{isBn ? 'নির্বাচিত ব্যবহারকারীর সংরক্ষিত কথোপকথন এখানে দেখা যাবে।' : 'Stored conversations for the selected account will appear here.'}</p>
+                </div>
+              )}
+            </section>
           </div>
         </div>
       )}
@@ -1210,8 +1630,53 @@ Clinical boundaries:
 
       <AIKeysPanel currentUser={currentUser} language={language} isActive={activeTab === 'ai-keys'} />
 
-      <AdminSupportPanels currentUser={currentUser} language={language} isAboutActive={activeTab === 'about-team'} isCrisisActive={activeTab === 'crisis-helplines'} />
+      {activeTab !== 'website-guide' && activeTab !== 'website-summary' && (
+        <AdminSupportPanels
+          currentUser={currentUser}
+          language={language}
+          isAboutActive={activeTab === 'about-team'}
+          isCrisisActive={activeTab === 'crisis-helplines'}
+          onOpenWebsiteGuide={() => setActiveTab('website-guide')}
+          onOpenWebsiteSummary={() => setActiveTab('website-summary')}
+        />
+      )}
+      {activeTab === 'website-guide' && (
+        <Suspense
+          fallback={(
+            <p role="status" className="rounded-2xl border border-slate-200 bg-white p-5 text-sm text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
+              {isBn ? 'ওয়েবসাইট গাইড লোড হচ্ছে...' : 'Loading website guide...'}
+            </p>
+          )}
+        >
+          <AdminWebsiteProjectReport
+            currentUser={currentUser}
+            language={language}
+            onBack={() => setActiveTab('about-team')}
+          />
+        </Suspense>
+      )}
+      {activeTab === 'website-summary' && (
+        <Suspense
+          fallback={(
+            <p role="status" className="rounded-2xl border border-slate-200 bg-white p-5 text-sm text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
+              {isBn ? 'ওয়েবসাইটের সারাংশ লোড হচ্ছে...' : 'Loading website summary...'}
+            </p>
+          )}
+        >
+          <AdminWebsiteQuickSummary
+            language={language}
+            onBack={() => setActiveTab('about-team')}
+          />
+        </Suspense>
+      )}
       <DonationSettingsPanel currentUser={currentUser} language={language} isActive={activeTab === 'donations'} />
+      <SiteThemePanel
+       currentUser={currentUser}
+       language={language}
+       isActive={activeTab === 'website-colors'}
+       currentTheme={siteTheme}
+       onThemeApplied={onSiteThemeApplied}
+      />
 
        {activeTab === 'activities' && (
         <div className="w-full min-w-0 space-y-6">
@@ -1623,6 +2088,11 @@ Clinical boundaries:
                     </button>
                   </div>
                 </div>
+                {instrumentSaveMessage && (
+                  <p role="status" className={`text-xs ${instrumentSaveMessage.toLowerCase().includes('saved') || instrumentSaveMessage.includes('সংরক্ষিত') ? 'text-emerald-700 dark:text-emerald-300' : 'text-rose-600'}`}>
+                    {instrumentSaveMessage}
+                  </p>
+                )}
                 {selected.questions.map(question => (
                   <div key={question.id} className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2 items-start">
                     <textarea value={question.textEn} onChange={event => updateInstrumentQuestion(selected.id, question.id, 'textEn', event.target.value)} rows={2} disabled={selected.isStandardized} className="admin-input disabled:opacity-60" aria-label="English question" />
@@ -1643,26 +2113,32 @@ Clinical boundaries:
             {t.admin.auditLogs}
           </h3>
           <p className="text-xs text-slate-500">
-            {isBn ? 'সিস্টেম নিরাপত্তা ও গোপনীয়তা নিশ্চিতকরণ ইভেন্ট হিস্ট্রি' : 'Immutable audit trail of privacy policy verifications and consent mutations'}
+            {isBn ? 'অ্যাডমিন পরিবর্তন ও chat-history access-এর audit trail' : 'Audit trail of administrator changes and chat-history access'}
           </p>
 
           <div className="space-y-3">
-            {INITIAL_AUDIT_LOGS.map((aud) => (
+            {auditEvents.map(aud => (
               <div key={aud.id} className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-700/50 border border-slate-200 dark:border-slate-700 text-xs space-y-1">
                 <div className="flex items-center justify-between">
                   <span className="font-mono font-bold text-emerald-700 dark:text-emerald-400">
                     {aud.action}
                   </span>
-                  <span className="text-[10px] text-slate-400">{aud.timestamp}</span>
+                  <span className="text-[10px] text-slate-400">{new Date(aud.timestamp).toLocaleString()}</span>
                 </div>
                 <div className="text-slate-700 dark:text-slate-300">
-                  {aud.details}
+                  {isBn ? 'পরিচালিত রিসোর্স' : 'Managed resource'}: {aud.resourceType}
+                  {aud.targetId ? ` • ${aud.targetId}` : ''}
                 </div>
                 <div className="text-[10px] text-slate-400">
-                  Actor: <span className="font-semibold">{aud.actor}</span> • Resource: {aud.resourceType}
+                  {isBn ? 'পরিচালক' : 'Actor'}: <span className="font-semibold">{managedUsers.find(user => user.id === aud.actorId)?.name || aud.actorId}</span> • {aud.actorRole}
                 </div>
               </div>
             ))}
+            {auditEvents.length === 0 && (
+              <p className="py-8 text-center text-sm text-slate-500">
+                {isBn ? 'এখনো কোনো admin পরিবর্তন রেকর্ড হয়নি।' : 'No administrator changes have been recorded yet.'}
+              </p>
+            )}
           </div>
         </div>
       )}

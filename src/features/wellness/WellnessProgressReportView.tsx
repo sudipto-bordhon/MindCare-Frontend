@@ -12,13 +12,14 @@ import {
   Smile,
   Zap
 } from 'lucide-react';
-import { CheckIn, Language, ScreeningAttempt } from '../../types';
+import { CheckIn, Language, ScreeningAttempt, User } from '../../types';
 import { translations } from '../../data/translations';
 import { apiUrl } from '../../utils/api';
 
 interface WellnessProgressReportViewProps {
   checkIns: CheckIn[];
   screenings: ScreeningAttempt[];
+  currentUser: User | null;
   language: Language;
 }
 
@@ -64,6 +65,7 @@ interface WeeklyIntegratedReport {
 export const WellnessProgressReportView: React.FC<WellnessProgressReportViewProps> = ({
   checkIns,
   screenings,
+  currentUser,
   language,
 }) => {
   const t = translations[language];
@@ -75,8 +77,13 @@ export const WellnessProgressReportView: React.FC<WellnessProgressReportViewProp
   const [weeklyReportError, setWeeklyReportError] = useState(false);
 
   useEffect(() => {
-    const now = new Date();
-    const asOfDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const userToken = currentUser?.userToken;
+    if (!userToken) {
+      setWeeklyReport(null);
+      setWeeklyReportLoading(false);
+      setWeeklyReportError(true);
+      return;
+    }
     const controller = new AbortController();
     const loadWeeklyReport = async () => {
       setWeeklyReportLoading(true);
@@ -84,39 +91,13 @@ export const WellnessProgressReportView: React.FC<WellnessProgressReportViewProp
       try {
         const response = await fetch(apiUrl('/api/weekly-integrated-report'), {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            'x-user-token': userToken
+          },
           signal: controller.signal,
           body: JSON.stringify({
-            asOfDate,
             language,
-            checkIns: checkIns.map(({ date, mood, stressLevel, sleepHours, energyLevel }) => ({
-              date,
-              mood,
-              stressLevel,
-              sleepHours,
-              energyLevel,
-            })),
-            screenings: screenings.map(({
-              instrumentId,
-              instrumentTitle,
-              date,
-              totalScore,
-              maxScore,
-              band,
-              bandColor,
-              recommendation,
-              flaggedSafetyQuestion,
-            }) => ({
-              instrumentId,
-              instrumentTitle,
-              date,
-              totalScore,
-              maxScore,
-              band,
-              bandColor,
-              recommendation,
-              flaggedSafetyQuestion,
-            })),
           }),
         });
         const data = await response.json();
@@ -150,10 +131,14 @@ export const WellnessProgressReportView: React.FC<WellnessProgressReportViewProp
 
     void loadWeeklyReport();
     return () => controller.abort();
-  }, [checkIns, screenings, language]);
+  }, [checkIns, screenings, currentUser?.userToken, language]);
 
-  const today = new Date();
-  const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+  const todayKey = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Dhaka',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).format(new Date());
   const shiftDate = (date: string, days: number) => {
     const shifted = new Date(`${date}T00:00:00`);
     shifted.setDate(shifted.getDate() + days);

@@ -16,7 +16,9 @@ import {
   TrendingUp,
   Brain,
   RefreshCw,
-  Info
+  Info,
+  Clock3,
+  X
 } from 'lucide-react';
 import { User, CheckIn, Language, ScreeningAttempt } from '../../types';
 import { translations } from '../../data/translations';
@@ -48,6 +50,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const t = translations[language];
   const isBn = language === 'bn';
   const [showScreeningInfo, setShowScreeningInfo] = useState(false);
+  const [showCheckInHistory, setShowCheckInHistory] = useState(false);
   const [guidance, setGuidance] = useState<{ summary: string; recommendations: string[]; source?: string } | null>(null);
   const [guidanceLoading, setGuidanceLoading] = useState(false);
   const [guidanceError, setGuidanceError] = useState(false);
@@ -61,6 +64,21 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const moodScore = latestCheckIn ? latestCheckIn.mood : 0;
   const stressScore = latestCheckIn ? latestCheckIn.stressLevel : 0;
   const sleepHours = latestCheckIn ? latestCheckIn.sleepHours : 0;
+  const today = new Date();
+  const firstRecentDate = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 6);
+  const firstRecentDateKey = [
+    firstRecentDate.getFullYear(),
+    String(firstRecentDate.getMonth() + 1).padStart(2, '0'),
+    String(firstRecentDate.getDate()).padStart(2, '0'),
+  ].join('-');
+  const getCheckInDateKey = (checkIn: CheckIn) => {
+    const dateKey = checkIn.date.slice(0, 10);
+    return /^\d{4}-\d{2}-\d{2}$/.test(dateKey) ? dateKey : '';
+  };
+  const archivedCheckInCount = checkIns.filter(checkIn => {
+    const dateKey = getCheckInDateKey(checkIn);
+    return dateKey !== '' && dateKey < firstRecentDateKey;
+  }).length;
 
   useEffect(() => {
     const intervalId = window.setInterval(() => {
@@ -69,6 +87,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
     return () => window.clearInterval(intervalId);
   }, []);
+
+  useEffect(() => {
+    if (!showCheckInHistory) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setShowCheckInHistory(false);
+    };
+    window.addEventListener('keydown', closeOnEscape);
+    return () => window.removeEventListener('keydown', closeOnEscape);
+  }, [showCheckInHistory]);
 
   useEffect(() => {
     if (checkIns.length === 0 && screenings.length === 0) {
@@ -113,7 +140,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 flaggedSafetyQuestion,
               })),
             language,
-            journalConsented: false,
           }),
         });
         const data = await response.json();
@@ -202,11 +228,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               onClick={() => setShowScreeningInfo(previous => !previous)}
               className="bg-white/10 hover:bg-white/20 border border-white/20 px-3 py-3 rounded-2xl text-left transition"
               aria-expanded={showScreeningInfo}
-              title={isBn ? 'টেস্ট রিফ্রেশ সম্পর্কে জানুন' : 'Learn about test refresh'}
+              title={isBn ? 'টেস্টের সময়সূচি সম্পর্কে জানুন' : 'Learn about test scheduling'}
             >
               <div className="flex items-center gap-1.5 text-xs font-bold">
                 <RefreshCw className="w-3.5 h-3.5" />
-                <span>{isBn ? 'টেস্ট রিফ্রেশ' : 'Test refresh'}</span>
+                <span>{isBn ? 'টেস্টের সময়সূচি' : 'Test schedule'}</span>
               </div>
               <div className="text-[10px] text-emerald-100 mt-1">
                 {isBn ? 'কী হবে?' : 'What happens?'}
@@ -220,8 +246,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <Info className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
               <p className="leading-relaxed">
                 {isBn
-                  ? 'এই অপশনে ক্লিক করলে Mental Health Tests পেজ খুলবে। All test refresh চাপলে একই সপ্তাহে তিনটি test আবার দেওয়া যাবে এবং নতুন result পুরোনো result replace করবে। পরের সপ্তাহের ৭ দিনের cycle ঠিক থাকবে।'
-                  : 'This option opens the Mental Health Tests page. Refresh all tests lets you retake all three tests in the same week and replaces their previous results. The next 7-day cycle remains unchanged.'}
+                  ? 'প্রতিটি Mental Health Test আলাদাভাবে ৭ দিন পরপর করা যায়। প্রথমবার এখনই test শুরু করা যাবে।'
+                  : 'Each mental-health test can be taken once every 7 days. You can start each test immediately the first time.'}
               </p>
             </div>
             <button
@@ -229,7 +255,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               onClick={onRefreshScreenings}
               className="mt-3 ml-6 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 px-3 py-1.5 text-[11px] font-bold text-emerald-700 transition"
             >
-              {isBn ? 'All test refresh করুন' : 'Refresh all tests'}
+              {isBn ? 'Test schedule দেখুন' : 'View test schedule'}
             </button>
             <div className="mt-3 ml-6 flex flex-wrap gap-2">
               {[
@@ -356,7 +382,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
         {/* 7-Day Trend Preview (Left 7 Cols) */}
         <div className="lg:col-span-7 bg-white dark:bg-slate-800 p-6 sm:p-7 rounded-3xl border border-slate-200 dark:border-slate-700 shadow-xs space-y-6">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-3">
             <div>
               <h3 className="font-bold text-base text-slate-900 dark:text-white">
                 {isBn ? 'গত ৭ দিনের মেজাজ ও ঘুমের ধারা' : '7-Day Wellness & Mood Rhythm'}
@@ -365,13 +391,29 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 {isBn ? 'স্বাভাবিক পরিবর্তন ও দৈনন্দিন ভারসাম্য' : 'Recent self-reported check-in trajectory'}
               </p>
             </div>
-            <button
-              onClick={() => onNavigate('reports')}
-              className="text-xs font-bold text-emerald-600 dark:text-emerald-400 hover:underline flex items-center gap-1"
-            >
-              <span>{isBn ? 'পূর্ণ রিপোর্ট' : 'Full Analytics'}</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
+            <div className="flex shrink-0 items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowCheckInHistory(true)}
+                aria-haspopup="dialog"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 px-3 py-2 text-xs font-bold text-emerald-700 transition hover:bg-emerald-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 dark:border-emerald-800 dark:text-emerald-300 dark:hover:bg-emerald-950/50"
+              >
+                <Clock3 className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{isBn ? 'ইতিহাস' : 'History'}</span>
+                {archivedCheckInCount > 0 && (
+                  <span className="rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] leading-none dark:bg-emerald-900">
+                    {archivedCheckInCount}
+                  </span>
+                )}
+              </button>
+              <button
+                onClick={() => onNavigate('reports')}
+                className="inline-flex items-center gap-1 text-xs font-bold text-emerald-600 hover:underline dark:text-emerald-400"
+              >
+                <span>{isBn ? 'পূর্ণ রিপোর্ট' : 'Full Analytics'}</span>
+                <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
           </div>
 
           {/* Clean Custom SVG Bar/Line Chart or Empty Onboarding Card */}
@@ -614,6 +656,112 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           {t.dashboard.disclaimerNotice}
         </div>
       </div>
+
+      {showCheckInHistory && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="dashboard-check-in-history-title"
+          onMouseDown={event => {
+            if (event.target === event.currentTarget) setShowCheckInHistory(false);
+          }}
+        >
+          <section className="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900">
+            <header className="flex items-start justify-between gap-4 border-b border-slate-100 p-5 dark:border-slate-800">
+              <div>
+                <h2 id="dashboard-check-in-history-title" className="text-lg font-extrabold text-slate-900 dark:text-white">
+                  {isBn ? 'Mind Status check-in ইতিহাস' : 'Mind Status Check-in History'}
+                </h2>
+                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                  {isBn
+                    ? `${checkIns.length}টি মোট রেকর্ড · ${archivedCheckInCount}টি ৭ দিনের পুরোনো`
+                    : `${checkIns.length} total records · ${archivedCheckInCount} older than 7 days`}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowCheckInHistory(false)}
+                aria-label={isBn ? 'ইতিহাস বন্ধ করুন' : 'Close history'}
+                className="rounded-xl p-2 text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-white"
+              >
+                <X className="h-5 w-5" aria-hidden="true" />
+              </button>
+            </header>
+
+            <div className="overflow-y-auto p-5">
+              {sortedCheckIns.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-slate-300 py-12 text-center dark:border-slate-700">
+                  <Clock3 className="mx-auto h-8 w-8 text-slate-400" aria-hidden="true" />
+                  <p className="mt-3 text-sm font-semibold text-slate-700 dark:text-slate-200">
+                    {isBn ? 'এখনও কোনো check-in সংরক্ষিত নেই।' : 'No check-ins have been saved yet.'}
+                  </p>
+                </div>
+              ) : (
+                <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {[...sortedCheckIns].reverse().map(checkIn => {
+                    const dateKey = getCheckInDateKey(checkIn);
+                    const isArchived = dateKey !== '' && dateKey < firstRecentDateKey;
+                    return (
+                      <article key={checkIn.id} className="space-y-3 py-4 first:pt-0 last:pb-0">
+                        <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
+                          <div className="flex items-center gap-3">
+                            <span className="text-2xl" aria-hidden="true">
+                              {checkIn.mood === 5 ? '😄' : checkIn.mood === 4 ? '🙂' : checkIn.mood === 3 ? '😐' : checkIn.mood === 2 ? '😔' : '😢'}
+                            </span>
+                            <div>
+                              <h3 className="font-bold text-sm text-slate-900 dark:text-white">{checkIn.moodLabel}</h3>
+                              <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                                {new Date(checkIn.date).toLocaleDateString(isBn ? 'bn-BD' : 'en-US', {
+                                  year: 'numeric',
+                                  month: 'short',
+                                  day: 'numeric',
+                                })}
+                                {(checkIn.updatedAt || checkIn.createdAt) && (
+                                  <> · {new Date(checkIn.updatedAt || checkIn.createdAt || '').toLocaleTimeString(isBn ? 'bn-BD' : 'en-US', { hour: 'numeric', minute: '2-digit' })}</>
+                                )}
+                              </p>
+                            </div>
+                          </div>
+                          <span className={`w-fit rounded-full px-2.5 py-1 text-[10px] font-bold ${
+                            isArchived
+                              ? 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                              : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                          }`}>
+                            {isArchived
+                              ? (isBn ? '৭ দিনের আগের ইতিহাস' : 'Older than 7 days')
+                              : (isBn ? 'সাম্প্রতিক' : 'Recent')}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap gap-2 pl-11 text-[11px] text-slate-600 dark:text-slate-300">
+                          <span className="rounded-lg bg-blue-50 px-2 py-1 dark:bg-blue-950/40">{isBn ? 'ঘুম' : 'Sleep'}: {checkIn.sleepHours}h</span>
+                          <span className="rounded-lg bg-amber-50 px-2 py-1 dark:bg-amber-950/40">{isBn ? 'চাপ' : 'Stress'}: {checkIn.stressLevel}/10</span>
+                          <span className="rounded-lg bg-violet-50 px-2 py-1 dark:bg-violet-950/40">{isBn ? 'শক্তি' : 'Energy'}: {checkIn.energyLevel}/10</span>
+                          <span className="rounded-lg bg-cyan-50 px-2 py-1 dark:bg-cyan-950/40">{isBn ? 'মনোযোগ' : 'Focus'}: {checkIn.focusLevel}/10</span>
+                        </div>
+                        {checkIn.optionalNote && (
+                          <p className="pl-11 whitespace-pre-wrap text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                            {checkIn.optionalNote}
+                          </p>
+                        )}
+                        {checkIn.tags.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5 pl-11">
+                            {checkIn.tags.map(tag => (
+                              <span key={tag} className="rounded-full bg-slate-100 px-2 py-1 text-[10px] text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                                {tag}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </section>
+        </div>
+      )}
     </div>
   );
 };

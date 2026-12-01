@@ -14,29 +14,30 @@ import {
   X, 
   Check, 
   Smile,
-  AlertCircle,
   Pencil,
   ChevronUp,
-  ChevronDown
+  ChevronDown,
+  Eye,
+  EyeOff
 } from 'lucide-react';
-import { JournalEntry, ConsentSettings, Language, User } from '../../types';
+import { JournalEntry, Language, User } from '../../types';
 import { translations } from '../../data/translations';
 import { apiUrl } from '../../utils/api';
 
+const DEFAULT_MOOD_OPTIONS = ['Calm', 'Grateful', 'Anxious', 'Hopeful', 'Exhausted', 'Joyful'];
+
 interface JournalViewProps {
   entries: JournalEntry[];
-  consent: ConsentSettings;
   currentUser?: User | null;
-  onSaveEntry: (entry: Omit<JournalEntry, 'id' | 'createdAt' | 'updatedAt'>) => void;
-  onDeleteEntry: (id: string) => void;
-  onUpdateEntry: (entry: JournalEntry) => void;
+  onSaveEntry: (entry: Omit<JournalEntry, 'id' | 'createdAt' | 'updatedAt'>) => Promise<JournalEntry>;
+  onDeleteEntry: (id: string) => Promise<void> | void;
+  onUpdateEntry: (entry: JournalEntry) => Promise<JournalEntry> | void;
   language: Language;
   onRequireAuth: () => void;
 }
 
 export const JournalView: React.FC<JournalViewProps> = ({
   entries,
-  consent,
   currentUser,
   onSaveEntry,
   onDeleteEntry,
@@ -57,20 +58,21 @@ export const JournalView: React.FC<JournalViewProps> = ({
   const [newMoodTag, setNewMoodTag] = useState('Calm');
   const [newCategory, setNewCategory] = useState('Daily Reflection');
   const [reflectingId, setReflectingId] = useState<string | null>(null);
-  const [consentWarning, setConsentWarning] = useState<string | null>(null);
   const [entryToDelete, setEntryToDelete] = useState<string | null>(null);
   const [editingEntry, setEditingEntry] = useState<JournalEntry | null>(null);
   const [expandedRevisions, setExpandedRevisions] = useState<Record<string, boolean>>({});
+  const [hiddenReflections, setHiddenReflections] = useState<Record<string, boolean>>({});
+  const [journalError, setJournalError] = useState<string | null>(null);
   const [newMoodName, setNewMoodName] = useState('');
-  const defaultMoodOptions = ['Calm', 'Grateful', 'Anxious', 'Hopeful', 'Exhausted', 'Joyful'];
+  const [moodOptionsLoadedFor, setMoodOptionsLoadedFor] = useState<string | null>(null);
   const [moodOptions, setMoodOptions] = useState<string[]>(() => {
-    if (!currentUser?.id) return defaultMoodOptions;
+    if (!currentUser?.id) return DEFAULT_MOOD_OPTIONS;
     try {
       const saved = localStorage.getItem(`mindcare_moods_${currentUser.id}`);
       const parsed = saved ? JSON.parse(saved) : null;
-      return Array.isArray(parsed) && parsed.length > 0 ? parsed : defaultMoodOptions;
+      return Array.isArray(parsed) && parsed.length > 0 ? parsed : DEFAULT_MOOD_OPTIONS;
     } catch {
-      return defaultMoodOptions;
+      return DEFAULT_MOOD_OPTIONS;
     }
   });
   const maxEntries = 2000;
@@ -95,6 +97,72 @@ export const JournalView: React.FC<JournalViewProps> = ({
       localStorage.setItem(`mindcare_moods_${currentUser.id}`, JSON.stringify(moodOptions));
     }
   }, [currentUser?.id, moodOptions]);
+
+  useEffect(() => {
+    if (!currentUser?.id || !currentUser.userToken) {
+      setMoodOptionsLoadedFor(null);
+      setMoodOptions(DEFAULT_MOOD_OPTIONS);
+      return;
+    }
+
+    let active = true;
+    const userId = currentUser.id;
+    const loadMoodOptions = async () => {
+      try {
+        const response = await fetch(apiUrl('/api/user-data/profile'), {
+          headers: { 'x-user-token': currentUser.userToken || '' },
+        });
+        const data = await response.json() as {
+          error?: string;
+          preferences?: { moodOptions?: string[] };
+        };
+        if (!response.ok) throw new Error(data.error || 'Mood options could not be loaded.');
+        if (!active) return;
+        if (Array.isArray(data.preferences?.moodOptions) && data.preferences.moodOptions.length) {
+          setMoodOptions(data.preferences.moodOptions);
+        } else {
+          let legacyOptions = DEFAULT_MOOD_OPTIONS;
+          try {
+            const parsed = JSON.parse(localStorage.getItem(`mindcare_moods_${userId}`) || 'null') as unknown;
+            if (Array.isArray(parsed) && parsed.length && parsed.every(item => typeof item === 'string')) {
+              legacyOptions = parsed;
+            }
+          } catch {
+            legacyOptions = DEFAULT_MOOD_OPTIONS;
+          }
+          setMoodOptions(legacyOptions);
+        }
+        setMoodOptionsLoadedFor(userId);
+      } catch (error) {
+        if (!active) return;
+        setJournalError(error instanceof Error ? error.message : 'Mood options could not be loaded.');
+      }
+    };
+    void loadMoodOptions();
+    return () => { active = false; };
+  }, [currentUser?.id, currentUser?.userToken]);
+
+  useEffect(() => {
+    if (!currentUser?.id || !currentUser.userToken || moodOptionsLoadedFor !== currentUser.id) return;
+    const timeout = window.setTimeout(async () => {
+      try {
+        const response = await fetch(apiUrl('/api/user-data/profile'), {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-user-token': currentUser.userToken || '',
+          },
+          body: JSON.stringify({ moodOptions }),
+        });
+        const data = await response.json() as { error?: string };
+        if (!response.ok) throw new Error(data.error || 'Mood options could not be saved.');
+        setJournalError(null);
+      } catch (error) {
+        setJournalError(error instanceof Error ? error.message : 'Mood options could not be saved.');
+      }
+    }, 300);
+    return () => window.clearTimeout(timeout);
+  }, [currentUser?.id, currentUser?.userToken, moodOptions, moodOptionsLoadedFor]);
 
   const addMood = (event: React.FormEvent) => {
     event.preventDefault();
@@ -151,43 +219,48 @@ export const JournalView: React.FC<JournalViewProps> = ({
     }
     if (!newTitle.trim() || !newContent.trim() || totalEntryWordCount > maxWords) return;
 
-    if (editingEntry) {
-      const updatedEntry: JournalEntry = {
-        ...editingEntry,
-        title: newTitle.trim(),
-        content: newContent.trim(),
-        moodTag: newMoodTag,
-        category: newCategory,
-        updatedAt: new Date().toISOString(),
-        revisions: hasEditChanges
-          ? [
-              ...(editingEntry.revisions || []),
-              {
-                title: editingEntry.title,
-                content: editingEntry.content,
-                date: editingEntry.date,
-                moodTag: editingEntry.moodTag,
-                category: editingEntry.category,
-                aiReflection: editingEntry.aiReflection,
-                savedAt: new Date().toISOString(),
-              },
-            ]
-          : editingEntry.revisions,
-        aiReflection: undefined,
-      };
-      onUpdateEntry(updatedEntry);
-      if (consent.journalAnalysisConsent) {
-        await handleRequestAIReflection(updatedEntry);
+    setJournalError(null);
+    try {
+      if (editingEntry) {
+        const updatedEntry: JournalEntry = {
+          ...editingEntry,
+          title: newTitle.trim(),
+          content: newContent.trim(),
+          moodTag: newMoodTag,
+          category: newCategory,
+          updatedAt: new Date().toISOString(),
+          revisions: hasEditChanges
+            ? [
+                ...(editingEntry.revisions || []),
+                {
+                  title: editingEntry.title,
+                  content: editingEntry.content,
+                  date: editingEntry.date,
+                  moodTag: editingEntry.moodTag,
+                  category: editingEntry.category,
+                  aiReflection: editingEntry.aiReflection,
+                  savedAt: new Date().toISOString(),
+                },
+              ]
+            : editingEntry.revisions,
+          aiReflection: undefined,
+        };
+        await onUpdateEntry(updatedEntry);
+      } else {
+        await onSaveEntry({
+          userId: currentUser?.id || 'guest',
+          title: newTitle.trim(),
+          content: newContent.trim(),
+          date: new Date().toISOString().split('T')[0],
+          moodTag: newMoodTag,
+          category: newCategory,
+        });
       }
-    } else {
-      onSaveEntry({
-        userId: currentUser?.id || 'guest',
-        title: newTitle.trim(),
-        content: newContent.trim(),
-        date: new Date().toISOString().split('T')[0],
-        moodTag: newMoodTag,
-        category: newCategory,
-      });
+    } catch (error) {
+      setJournalError(error instanceof Error
+        ? error.message
+        : (isBn ? 'জার্নাল সংরক্ষণ করা যায়নি।' : 'The journal entry could not be saved.'));
+      return;
     }
 
     setNewTitle('');
@@ -214,39 +287,36 @@ export const JournalView: React.FC<JournalViewProps> = ({
       onRequireAuth();
       return;
     }
-    if (!consent.journalAnalysisConsent) {
-      setConsentWarning(
-        isBn
-          ? 'গোপনীয়তার সুরক্ষায় ডায়েরির ওপর এআই বিশ্লেষণ ডিফল্টভাবে বন্ধ রয়েছে। এটি চালু করতে সেটিংস থেকে "ডায়েরি এআই বিশ্লেষণের সম্মতি" এনাবল করুন।'
-          : 'AI journal analysis is currently paused for your privacy. You can enable it anytime in Settings > Consent Controls.'
-      );
-      setTimeout(() => setConsentWarning(null), 5000);
-      return;
-    }
-
     setReflectingId(entry.id);
+    setJournalError(null);
     try {
       const res = await fetch(apiUrl('/api/journal-reflection'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-user-token': currentUser.userToken || ''
+        },
         body: JSON.stringify({
           content: entry.content,
           mood: entry.moodTag,
           title: entry.title,
           category: entry.category,
           language,
-          userConsented: true,
         }),
       });
-      const data = await res.json();
+      const data = await res.json() as { error?: string; reflection?: string };
+      if (!res.ok) throw new Error(data.error || 'AI reflection could not be generated.');
       if (data.reflection) {
-        onUpdateEntry({
+        await onUpdateEntry({
           ...entry,
           aiReflection: data.reflection,
         });
       }
     } catch (err) {
       console.error('Chatbot reflection error:', err);
+      setJournalError(err instanceof Error
+        ? err.message
+        : (isBn ? 'AI response তৈরি করা যায়নি।' : 'The AI response could not be generated.'));
     } finally {
       setReflectingId(null);
     }
@@ -493,15 +563,12 @@ export const JournalView: React.FC<JournalViewProps> = ({
         </div>
       </div>
 
-      {/* Consent Warning Banner */}
-      {consentWarning && (
-        <div className="p-4 bg-amber-50 dark:bg-amber-950 border border-amber-300 dark:border-amber-800 rounded-2xl text-xs font-semibold text-amber-900 dark:text-amber-200 flex items-center gap-2 animate-fade-in">
-          <AlertCircle className="w-5 h-5 text-amber-600 shrink-0" />
-          <span>{consentWarning}</span>
+      {/* Journal Cards List */}
+      {journalError && (
+        <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-200">
+          {journalError}
         </div>
       )}
-
-      {/* Journal Cards List */}
       <div className="space-y-4">
         {filteredEntries.length === 0 ? (
           <div className="bg-white dark:bg-slate-800 rounded-3xl border border-dashed border-slate-300 dark:border-slate-700 p-12 text-center text-slate-500">
@@ -548,9 +615,16 @@ export const JournalView: React.FC<JournalViewProps> = ({
                     <div className="flex items-center gap-1.5 bg-rose-50 dark:bg-rose-950 p-1 rounded-lg">
                       <span className="text-[10px] text-rose-700 font-bold">{isBn ? 'মুছে ফেলবেন?' : 'Delete?'}</span>
                       <button
-                        onClick={() => {
-                          onDeleteEntry(entry.id);
-                          setEntryToDelete(null);
+                        onClick={async () => {
+                          try {
+                            await onDeleteEntry(entry.id);
+                            setEntryToDelete(null);
+                            setJournalError(null);
+                          } catch (error) {
+                            setJournalError(error instanceof Error
+                              ? error.message
+                              : (isBn ? 'জার্নাল মোছা যায়নি।' : 'The journal entry could not be deleted.'));
+                          }
                         }}
                         className="px-1.5 py-0.5 rounded bg-rose-600 text-white text-[10px] font-bold"
                       >
@@ -623,11 +697,35 @@ export const JournalView: React.FC<JournalViewProps> = ({
               )}
 
               {/* Chatbot reflection section */}
-              {entry.aiReflection ? (
+              {entry.aiReflection && hiddenReflections[entry.id] ? (
+                <div className="flex items-center justify-between rounded-2xl border border-emerald-200 bg-emerald-50/60 px-4 py-3 text-xs dark:border-emerald-900/60 dark:bg-emerald-950/30">
+                  <span className="text-emerald-800 dark:text-emerald-300">
+                    {isBn ? 'এআই উত্তর লুকানো আছে' : 'AI response is hidden'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setHiddenReflections(previous => ({ ...previous, [entry.id]: false }))}
+                    className="inline-flex items-center gap-1.5 font-semibold text-emerald-700 dark:text-emerald-300"
+                  >
+                    <Eye className="h-3.5 w-3.5" />
+                    {isBn ? 'দেখুন' : 'Show'}
+                  </button>
+                </div>
+              ) : entry.aiReflection ? (
                 <div className="p-4 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900/60 text-xs space-y-1 animate-fade-in">
-                  <div className="font-bold text-emerald-900 dark:text-emerald-200 flex items-center gap-1.5">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="font-bold text-emerald-900 dark:text-emerald-200 flex items-center gap-1.5">
                     <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
                     <span>{isBn ? 'এআই মননশীল রিফ্লেকশন:' : 'Mindful AI Reflection:'}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setHiddenReflections(previous => ({ ...previous, [entry.id]: true }))}
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300"
+                    >
+                      <EyeOff className="h-3.5 w-3.5" />
+                      {isBn ? 'লুকান' : 'Hide'}
+                    </button>
                   </div>
                   <p className="text-emerald-800 dark:text-emerald-300 italic leading-relaxed">
                     "{entry.aiReflection}"
@@ -636,9 +734,7 @@ export const JournalView: React.FC<JournalViewProps> = ({
               ) : (
                 <div className="flex items-center justify-between pt-2">
                   <span className="text-[11px] text-slate-400 italic">
-                    {consent.journalAnalysisConsent
-                      ? (isBn ? 'এআই রিফ্লেকশন প্রস্তুত' : 'AI reflection ready on demand')
-                      : (isBn ? 'গোপনীয়তার সুরক্ষায় এআই ডায়েরি বিশ্লেষণ স্থগিত' : 'AI Journal analysis paused by privacy preference')}
+                    {t.journal.aiReflectionNotice}
                   </span>
                   <button
                     onClick={() => handleRequestAIReflection(entry)}

@@ -14,15 +14,13 @@ import {
   PhoneCall,
   ArrowRight
 } from 'lucide-react';
-import { CheckIn, ConsentSettings, JournalEntry, Language, ScreeningAttempt } from '../../types';
+import { CheckIn, Language, ScreeningAttempt } from '../../types';
 import { translations } from '../../data/translations';
 import { apiUrl } from '../../utils/api';
 
 interface StressAnalysisViewProps {
   checkIns: CheckIn[];
   screenings: ScreeningAttempt[];
-  journalEntries: JournalEntry[];
-  consent: ConsentSettings;
   language: Language;
   onNavigate: (tab: string) => void;
   onOpenCrisis: () => void;
@@ -31,8 +29,6 @@ interface StressAnalysisViewProps {
 export const StressAnalysisView: React.FC<StressAnalysisViewProps> = ({
   checkIns,
   screenings,
-  journalEntries,
-  consent,
   language,
   onNavigate,
   onOpenCrisis,
@@ -62,17 +58,7 @@ export const StressAnalysisView: React.FC<StressAnalysisViewProps> = ({
         body: JSON.stringify({
           checkIns,
           screenings,
-          journalEntries: consent.journalAnalysisConsent
-            ? journalEntries.map(entry => ({
-              date: entry.date,
-              title: entry.title,
-              content: entry.content.slice(0, 1000),
-              moodTag: entry.moodTag,
-              category: entry.category,
-            }))
-            : [],
           language,
-          journalConsented: consent.journalAnalysisConsent,
         })
       });
       const data = await res.json();
