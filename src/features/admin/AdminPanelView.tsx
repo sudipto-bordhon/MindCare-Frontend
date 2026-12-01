@@ -149,6 +149,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
   const [selectedDataUser, setSelectedDataUser] = useState<string>('all');
   const [userLoadError, setUserLoadError] = useState<string | null>(null);
   const [activityLoadError, setActivityLoadError] = useState<string | null>(null);
+  const [activityLoading, setActivityLoading] = useState(false);
   const [adminContentError, setAdminContentError] = useState<string | null>(null);
   const [journalContentVisible, setJournalContentVisible] = useState(true);
   const [managedUsers, setManagedUsers] = useState<User[]>(DEMO_USERS);
@@ -237,6 +238,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
   }, [currentUser?.adminToken]);
 
   const loadUserActivity = async () => {
+    setActivityLoading(true);
     try {
       const response = await fetch(apiUrl('/api/admin/user-activity'), {
         headers: adminHeaders
@@ -256,6 +258,8 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
       setActivityLoadError(error instanceof Error
         ? error.message
         : (isBn ? 'ব্যবহারকারীর ডেটা লোড করা যায়নি।' : 'Unable to load user records.'));
+    } finally {
+      setActivityLoading(false);
     }
   };
 
@@ -264,15 +268,6 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
       void loadUserActivity();
     }
   }, [currentUser?.role, currentUser?.adminToken]);
-
-  useEffect(() => {
-    if (
-      activeTab === 'journal'
-      && (currentUser?.role === 'admin' || currentUser?.role === 'super_admin')
-    ) {
-      void loadUserActivity();
-    }
-  }, [activeTab, currentUser?.role, currentUser?.adminToken]);
 
   useEffect(() => {
     if (currentUser?.role !== 'admin' && currentUser?.role !== 'super_admin') return;
@@ -310,6 +305,15 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
   useEffect(() => {
     if (currentUser?.role === 'admin' || currentUser?.role === 'super_admin') loadManagedUsers();
   }, [currentUser?.role]);
+
+  useEffect(() => {
+    if (
+      activeTab === 'journal'
+      && (currentUser?.role === 'admin' || currentUser?.role === 'super_admin')
+    ) {
+      void Promise.all([loadManagedUsers(), loadUserActivity()]);
+    }
+  }, [activeTab, currentUser?.role, currentUser?.adminToken]);
 
   const [aiSystemPrompt, setAiSystemPrompt] = useState(DEFAULT_ADMIN_PROMPT);
   const [promptSaved, setPromptSaved] = useState(false);
@@ -467,9 +471,10 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
     return !query || user.name.toLowerCase().includes(query) || user.email.toLowerCase().includes(query);
   });
   const searchUserIds = new Set(visibleDemoUsers.map(user => user.id));
-  const matchesDataUser = (userId: string) =>
-    (selectedDataUser === 'all' || userId === selectedDataUser)
-    && (!userSearch.trim() || searchUserIds.has(userId));
+  const matchesDataUser = (userId: string) => {
+    if (userSearch.trim()) return searchUserIds.has(userId);
+    return selectedDataUser === 'all' || userId === selectedDataUser;
+  };
   const visibleJournalEntries = allJournalEntries.filter(entry => matchesDataUser(entry.userId));
   const visibleCheckIns = allCheckIns.filter(entry => matchesDataUser(entry.userId));
   const visibleScreenings = allScreenings.filter(entry => matchesDataUser(entry.userId));
@@ -1243,24 +1248,44 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
                 <input
                   value={userSearch}
-                  onChange={event => setUserSearch(event.target.value)}
+                  onChange={event => {
+                    setUserSearch(event.target.value);
+                    setSelectedDataUser('all');
+                  }}
                   placeholder={isBn ? 'নাম দিয়ে জার্নাল খুঁজুন' : 'Search journals by name'}
                   className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                 />
               </div>
-              <select value={selectedDataUser} onChange={event => setSelectedDataUser(event.target.value)} className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-2.5 py-2 text-xs text-slate-700 dark:text-slate-200">
+              <select
+                value={selectedDataUser}
+                onChange={event => {
+                  setSelectedDataUser(event.target.value);
+                  setUserSearch('');
+                }}
+                className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-2.5 py-2 text-xs text-slate-700 dark:text-slate-200"
+              >
                 <option value="all">{isBn ? 'সব ব্যবহারকারী' : 'All users'}</option>
                 {managedUsers.filter(user => user.role !== 'super_admin').map(user => <option key={user.id} value={user.id}>{user.name}</option>)}
               </select>
+              <button
+                type="button"
+                onClick={() => void Promise.all([loadManagedUsers(), loadUserActivity()])}
+                disabled={activityLoading}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-2.5 py-2 text-xs font-bold text-slate-600 disabled:cursor-wait disabled:opacity-60 dark:border-slate-700 dark:text-slate-300"
+                aria-label={isBn ? 'জার্নাল ও ব্যবহারকারীর তালিকা রিফ্রেশ করুন' : 'Refresh journals and user list'}
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${activityLoading ? 'animate-spin' : ''}`} />
+                {isBn ? 'রিফ্রেশ' : 'Refresh'}
+              </button>
               <button type="button" onClick={() => setJournalContentVisible(value => !value)} className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 px-2.5 py-2 text-xs font-bold text-slate-600 dark:text-slate-300">
                 {journalContentVisible ? <EyeOffIcon className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                 {journalContentVisible ? (isBn ? 'লুকান' : 'Hide content') : (isBn ? 'দেখুন' : 'View content')}
               </button>
             </div>
           </div>
-          {activityLoadError && (
+          {(activityLoadError || userLoadError) && (
             <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300">
-              {activityLoadError}
+              {activityLoadError || userLoadError}
             </div>
           )}
           {visibleJournalEntries.length === 0 ? (

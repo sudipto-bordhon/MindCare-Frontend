@@ -227,7 +227,7 @@ const chapters: ReportChapter[] = [
         points: [
           { bn: 'Frontend: tab-based view composition, reusable components, bilingual copy, local cache ও fetch-based API integration।', en: 'Frontend: tab-based view composition, reusable components, bilingual copy, local cache, and fetch-based API integration.' },
           { bn: 'Backend: auth/admin/user-data/AI/public routes; middleware, controllers, service helpers ও Mongoose models।', en: 'Backend: auth/admin/user-data/AI/public routes; middleware, controllers, service helpers, and Mongoose models.' },
-          { bn: 'AI: provider gateway OpenRouter → OpenAI → Gemini চেষ্টা করে; AI provider অনুপস্থিত হলে task অনুযায়ী fallback/availability behavior রয়েছে।', en: 'AI: the provider gateway tries OpenRouter → OpenAI → Gemini; task-specific fallback/availability behavior exists when providers are unavailable.' },
+          { bn: 'AI: provider gateway OpenAI → Groq → Gemini চেষ্টা করে; প্রতিটি provider-এর একাধিক key fallback এবং task অনুযায়ী local fallback/availability behavior রয়েছে।', en: 'AI: the provider gateway tries OpenAI → Groq → Gemini, with per-provider key fallback and task-specific local fallback/availability behavior.' },
           { bn: 'Storage: MongoDB persistent store; কিছু user state account-specific localStorage cache-এও রাখা হয়।', en: 'Storage: MongoDB is the persistent store; some user state is also cached in account-specific localStorage keys.' },
         ],
       },
@@ -553,7 +553,7 @@ npm run build`,
         points: [
           { bn: 'Frontend: TypeScript, React 19, Vite 8, Tailwind CSS 4, lucide-react; package-এ jspdf, motion ও অন্যান্য UI utility-ও আছে।', en: 'Frontend: TypeScript, React 19, Vite 8, Tailwind CSS 4, and lucide-react; the package also includes jspdf, motion, and other UI utilities.' },
           { bn: 'Backend: JavaScript ESM, Node.js, Express 4, Mongoose 9, CORS ও dotenv।', en: 'Backend: JavaScript ESM, Node.js, Express 4, Mongoose 9, CORS, and dotenv.' },
-          { bn: 'Integration: Google GenAI SDK, Cloudinary SDK, MongoDB; OpenAI/OpenRouter-compatible provider call service layer-এ আছে।', en: 'Integrations: Google GenAI SDK, Cloudinary SDK, and MongoDB; OpenAI/OpenRouter-compatible provider calls are implemented in the service layer.' },
+          { bn: 'Integration: Google GenAI SDK, OpenAI API, Cloudinary SDK ও MongoDB service layer-এ যুক্ত।', en: 'Integrations: Google GenAI SDK, the OpenAI API, Cloudinary SDK, and MongoDB are used by the service layer.' },
           { bn: 'Deployment config: Vite/Vercel configuration ও environment-based API URL; actual hosting account/region এই repository থেকে নিশ্চিত নয়।', en: 'Deployment config: Vite/Vercel configuration and environment-based API URL; the actual hosting account/region cannot be confirmed from this repository.' },
         ],
       },
@@ -649,8 +649,7 @@ const result = await requestAICompletion({
           },
           {
             title: { bn: 'AI provider · fallback order (service layer)', en: 'AI provider · fallback order (service layer)' },
-            code: `OpenRouter providers/keys
-  -> OpenAI keys
+            code: `OpenAI keys
   -> Gemini keys/models
   -> task-specific local fallback or unavailable response`,
           },
