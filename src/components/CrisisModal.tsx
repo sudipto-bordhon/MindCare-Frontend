@@ -67,24 +67,24 @@ export const CrisisModal: React.FC<CrisisModalProps> = ({ isOpen, onClose, langu
   ];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/70 backdrop-blur-sm animate-fade-in">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-slate-900/70 backdrop-blur-sm animate-fade-in">
       <div className="relative w-full max-w-xl max-h-[90vh] bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-rose-200 dark:border-rose-900 overflow-hidden flex flex-col">
         {/* Urgent header */}
-        <div className="bg-rose-500 text-white px-6 py-4 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <ShieldAlert className="w-6 h-6 animate-pulse" />
-            <div>
-              <h3 className="font-bold text-lg">
+        <div className="bg-rose-500 text-white px-4 sm:px-6 py-4 flex items-start justify-between gap-3">
+          <div className="flex min-w-0 flex-1 items-start gap-3">
+            <ShieldAlert className="mt-0.5 h-6 w-6 shrink-0 animate-pulse" />
+            <div className="min-w-0">
+              <h3 className="break-words text-base font-bold leading-snug sm:text-lg">
                 {isBn ? 'আপনার পাশে আমরা আছি • জরুরি সহায়তা' : 'You Are Not Alone • Immediate Crisis Support'}
               </h3>
-              <p className="text-xs text-rose-100">
+              <p className="mt-1 break-words text-xs text-rose-100">
                 {isBn ? 'অনুগ্রহ করে একা থাকবেন না, মানুষের সহায়তা এখনই প্রস্তুত' : 'Please connect with someone who can support you right now'}
               </p>
             </div>
           </div>
           <button 
             onClick={onClose}
-            className="text-rose-100 hover:text-white p-1 rounded-full transition-colors"
+            className="shrink-0 rounded-full p-1 text-rose-100 transition-colors hover:text-white"
             aria-label="Close"
           >
             <X className="w-5 h-5" />
@@ -92,7 +92,7 @@ export const CrisisModal: React.FC<CrisisModalProps> = ({ isOpen, onClose, langu
         </div>
 
         {/* Content */}
-        <div className="p-6 space-y-5 text-slate-700 dark:text-slate-200 overflow-y-auto overscroll-contain">
+        <div className="space-y-5 overflow-y-auto overscroll-contain p-4 text-slate-700 dark:text-slate-200 sm:p-6">
           <div className="bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-xl p-4 text-sm flex gap-3">
             <HeartHandshake className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
             <div>
@@ -120,24 +120,24 @@ export const CrisisModal: React.FC<CrisisModalProps> = ({ isOpen, onClose, langu
                 <a
                   key={helpline.id}
                   href={`tel:${phoneLink}`}
-                  className={`group flex items-center justify-between gap-3 rounded-xl border p-3.5 transition ${helplineStyles[styleIndex]}`}
+                  className={`group flex min-w-0 flex-col gap-3 rounded-xl border p-3.5 transition sm:flex-row sm:items-center sm:justify-between ${helplineStyles[styleIndex]}`}
                 >
-                  <div className="flex min-w-0 items-center gap-3">
+                  <div className="flex min-w-0 items-start gap-3 sm:items-center">
                     <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-white ${badgeStyles[styleIndex]}`}>
                       {index === 1 ? <HeartHandshake className="h-5 w-5" /> : <Phone className="h-5 w-5" />}
                     </div>
                     <div className="min-w-0">
-                      <div className={`break-words text-sm font-semibold ${titleStyles[styleIndex]}`}>
+                      <div className={`break-words text-sm font-semibold [overflow-wrap:anywhere] ${titleStyles[styleIndex]}`}>
                         {isBn ? helpline.nameBn || helpline.nameEn : helpline.nameEn || helpline.nameBn}
                       </div>
                       {(isBn ? helpline.descriptionBn || helpline.descriptionEn : helpline.descriptionEn || helpline.descriptionBn) && (
-                        <div className={`mt-0.5 break-words text-xs ${descriptionStyles[styleIndex]}`}>
+                        <div className={`mt-0.5 break-words text-xs [overflow-wrap:anywhere] ${descriptionStyles[styleIndex]}`}>
                           {isBn ? helpline.descriptionBn || helpline.descriptionEn : helpline.descriptionEn || helpline.descriptionBn}
                         </div>
                       )}
                     </div>
                   </div>
-                  <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-medium text-white transition-transform group-hover:scale-105 ${badgeStyles[styleIndex]}`}>
+                  <span className={`inline-flex w-full min-w-0 max-w-full items-center justify-center whitespace-normal break-all rounded-full px-3 py-2 text-center text-xs font-medium text-white transition-transform group-hover:scale-105 sm:w-auto sm:shrink-0 ${badgeStyles[styleIndex]}`}>
                     {isBn ? `কল করুন: ${helpline.phone}` : `Call: ${helpline.phone}`}
                   </span>
                 </a>
@@ -153,8 +153,8 @@ export const CrisisModal: React.FC<CrisisModalProps> = ({ isOpen, onClose, langu
         </div>
 
         {/* Footer */}
-        <div className="bg-slate-50 dark:bg-slate-800/80 px-6 py-3 flex justify-between items-center border-t border-slate-200 dark:border-slate-800">
-          <span className="text-xs text-slate-500 dark:text-slate-400">
+        <div className="bg-slate-50 dark:bg-slate-800/80 px-4 sm:px-6 py-3 flex flex-wrap justify-between items-center gap-2 border-t border-slate-200 dark:border-slate-800">
+          <span className="min-w-0 break-words text-xs text-slate-500 dark:text-slate-400">
             {isBn ? 'মাইন্ডকেয়ার সুরক্ষা প্রোটোকল' : 'MindCare Safety Governance'}
           </span>
           <button

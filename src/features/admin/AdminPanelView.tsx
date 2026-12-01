@@ -39,7 +39,7 @@ import {
   Palette
 } from 'lucide-react';
 import { User, JournalEntry, Language, MentalWellnessKnowledge, WellnessActivity, AmbientSoundscape, CheckIn, ScreeningAttempt, ScreeningInstrument } from '../../types';
-import { DEMO_USERS, INITIAL_AMBIENT_SOUNDSCAPES, mergeAmbientSoundscapes, SCREENING_INSTRUMENTS, WELLNESS_ACTIVITIES } from '../../data/initialData';
+import { INITIAL_AMBIENT_SOUNDSCAPES, mergeAmbientSoundscapes, SCREENING_INSTRUMENTS, WELLNESS_ACTIVITIES } from '../../data/initialData';
 import { translations } from '../../data/translations';
 import { apiUrl } from '../../utils/api';
 import type { SiteTheme } from '../../utils/siteTheme';
@@ -152,7 +152,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
   const [activityLoading, setActivityLoading] = useState(false);
   const [adminContentError, setAdminContentError] = useState<string | null>(null);
   const [journalContentVisible, setJournalContentVisible] = useState(true);
-  const [managedUsers, setManagedUsers] = useState<User[]>(DEMO_USERS);
+  const [managedUsers, setManagedUsers] = useState<User[]>([]);
   const [activityItems, setActivityItems] = useState<WellnessActivity[]>(() => {
     try {
       const saved = localStorage.getItem('mindcare_custom_activities');
@@ -466,11 +466,11 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
     return 0;
   };
 
-  const visibleDemoUsers = managedUsers.filter(user => {
+  const visibleUsers = managedUsers.filter(user => {
     const query = userSearch.trim().toLowerCase();
     return !query || user.name.toLowerCase().includes(query) || user.email.toLowerCase().includes(query);
   });
-  const searchUserIds = new Set(visibleDemoUsers.map(user => user.id));
+  const searchUserIds = new Set(visibleUsers.map(user => user.id));
   const matchesDataUser = (userId: string) => {
     if (userSearch.trim()) return searchUserIds.has(userId);
     return selectedDataUser === 'all' || userId === selectedDataUser;
@@ -1183,7 +1183,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
           )}
 
           <div className="divide-y divide-slate-100 dark:divide-slate-700 text-xs">
-            {visibleDemoUsers.map((usr) => (
+            {visibleUsers.map((usr) => (
               <div key={usr.id} className="py-3 flex items-center justify-between">
                 <div>
                   <div className="font-bold text-slate-900 dark:text-white">{usr.name}</div>
@@ -1222,7 +1222,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                 </div>
               </div>
             ))}
-            {visibleDemoUsers.length === 0 && (
+            {visibleUsers.length === 0 && (
               <div className="py-10 text-center text-sm text-slate-500">
                 {isBn ? 'কোনো ব্যবহারকারী পাওয়া যায়নি।' : 'No users match your search.'}
               </div>

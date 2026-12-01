@@ -5,7 +5,6 @@ import {
   Mail, 
   User as UserIcon, 
   ShieldCheck, 
-  Sparkles, 
   AlertCircle,
   CheckCircle,
   Copy,
@@ -121,30 +120,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   };
 
   if (!isOpen) return null;
-
-  const demoAccounts = [
- /*    {
-      name: 'Sudipto Bordhon',
-      email: 'sudipto@mindcare.app',
-      password: 'mindcare123',
-      role: 'Regular User',
-      badge: isBn ? 'রেগুলার মেম্বার' : 'Regular Member',
-    },
-    {
-      name: 'Dr. Farhana Rahman',
-      email: 'farhana@mindcare.app',
-      password: 'admin123',
-      role: 'Admin / Counselor',
-      badge: isBn ? 'অ্যাডমিন এক্সেস' : 'Admin Role',
-    } */
-  ];
-
-  const handleAutofill = (accEmail: string, accPass: string) => {
-    setEmail(accEmail);
-    setPassword(accPass);
-    setMode('signin');
-    setErrorMessage(null);
-  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -334,45 +309,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         {/* Scrollable Body */}
         <div className="overflow-y-auto flex-1 p-5 sm:p-6 space-y-5 text-xs">
           
-          {/* Demo Credentials Box */}
-{/*           <div className="bg-emerald-50/80 dark:bg-emerald-950/50 p-3.5 rounded-2xl border border-emerald-200 dark:border-emerald-800 space-y-2.5">
-            <div className="flex items-center justify-between">
-              <span className="font-bold text-emerald-950 dark:text-emerald-200 flex items-center gap-1.5 text-xs">
-                <Sparkles className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                
-              </span>
-            </div>
-
-            <div className="space-y-2">
-               {demoAccounts.map((acc, idx) => (
-                <div 
-                  key={idx}
-                  className="bg-white dark:bg-slate-800 p-2.5 rounded-xl border border-emerald-100 dark:border-emerald-900 flex items-center justify-between gap-2 shadow-2xs hover:border-emerald-400 transition"
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="font-bold text-slate-800 dark:text-slate-100 flex items-center gap-1.5 truncate">
-                      <span>{acc.name}</span>
-                      <span className="px-1.5 py-0.2 rounded bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 text-[9px] font-semibold shrink-0">
-                        {acc.badge}
-                      </span>
-                    </div>
-                    <div className="text-[11px] text-slate-500 font-mono mt-0.5 truncate">
-                      {acc.email} • Pass: <span className="font-bold text-emerald-700 dark:text-emerald-400">{acc.password}</span>
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => handleAutofill(acc.email, acc.password)}
-                    className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[10px] shrink-0 transition"
-                  >
-                    {isBn ? 'ব্যবহার করুন' : 'Autofill'}
-                  </button>
-                </div>
-              ))} 
-            </div>
-          </div> */}
-
           {/* Mode Switcher Tabs */}
           <div className="flex border-b border-slate-200 dark:border-slate-800">
             <button

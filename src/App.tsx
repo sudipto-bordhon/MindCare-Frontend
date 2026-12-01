@@ -8,10 +8,7 @@ import {
   JournalEntry, 
   ScreeningAttempt 
 } from './types';
-import { 
-  DEMO_USERS, 
-  DEFAULT_CONSENT, 
-} from './data/initialData';
+import { DEFAULT_CONSENT } from './data/initialData';
 import { translations } from './data/translations';
 import { apiUrl } from './utils/api';
 import { getDhakaCheckInDate } from './utils/checkInDate';

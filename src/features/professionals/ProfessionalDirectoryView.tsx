@@ -50,23 +50,23 @@ export const ProfessionalDirectoryView: React.FC<ProfessionalDirectoryViewProps>
       </div>
 
       {/* Emergency Callout Box */}
-      <div className="bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 rounded-3xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <div className="w-12 h-12 rounded-2xl bg-rose-600 text-white flex items-center justify-center font-bold">
+      <div className="bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 rounded-3xl p-4 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex min-w-0 items-start gap-3 sm:items-center">
+          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-rose-600 font-bold text-white">
             <Phone className="w-6 h-6 animate-pulse" />
           </div>
-          <div>
+          <div className="min-w-0">
             <div className="font-bold text-sm text-rose-950 dark:text-rose-100">
               {isBn ? 'তীব্র সংকটে অবিলম্বে সাহায্য নিন' : 'In Acute Crisis or Distress?'}
             </div>
-            <div className="text-xs text-rose-800 dark:text-rose-300">
+            <div className="break-words text-xs text-rose-800 dark:text-rose-300">
               {isBn ? 'জাতীয় মানসিক স্বাস্থ্য হেল্পলাইন ১৬১২২ (টোল-ফ্রি) অথবা কান পেতে রই' : 'Call toll-free 16122 (Bangladesh) or emergency services'}
             </div>
           </div>
         </div>
         <button
           onClick={onOpenCrisis}
-          className="px-5 py-2.5 bg-rose-600 hover:bg-rose-700 text-white rounded-xl font-bold text-xs shadow-md transition shrink-0"
+          className="w-full shrink-0 rounded-xl bg-rose-600 px-5 py-2.5 text-xs font-bold text-white shadow-md transition hover:bg-rose-700 sm:w-auto"
         >
           {isBn ? 'জরুরি প্রটোকল দেখুন' : 'Open Crisis Support'}
         </button>
@@ -247,10 +247,10 @@ export const ProfessionalDirectoryView: React.FC<ProfessionalDirectoryViewProps>
               <div className="pt-2">
                 <a
                   href={`tel:${item.phone.replace(/\s+/g, '')}`}
-                  className="w-full py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-md transition flex items-center justify-center gap-2"
+                  className="flex w-full min-w-0 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-3 text-center text-xs font-bold text-white shadow-md transition hover:bg-emerald-700"
                 >
                   <Phone className="w-4 h-4" />
-                  <span>
+                  <span className="min-w-0 break-all">
                     {t.professionals.callNow}: {item.phone}
                   </span>
                 </a>

@@ -1,5 +1,4 @@
 import { 
-  User, 
   ConsentSettings, 
   CheckIn, 
   ScreeningInstrument, 
@@ -11,33 +10,6 @@ import {
   Article,
   AmbientSoundscape
 } from '../types';
-
-export const DEMO_USERS: User[] = [
-  {
-    id: 'user_sudipto',
-    name: 'Sudipto Bordhon',
-    email: 'sudipto@mindcare.app',
-    phone: '+880 1712 345678',
-    ageBand: 'adult',
-    preferredLanguage: 'bn',
-    theme: 'light',
-    role: 'user',
-    createdAt: '2026-10-15',
-    streakDays: 0,
-  },
-  {
-    id: 'user_dr_farhana',
-    name: 'Dr. Farhana Rahman (Psychologist)',
-    email: 'farhana@mindcare.app',
-    phone: '+880 1819 876543',
-    ageBand: 'adult',
-    preferredLanguage: 'en',
-    theme: 'light',
-    role: 'admin',
-    createdAt: '2026-09-01',
-    streakDays: 0,
-  }
-];
 
 export const DEFAULT_CONSENT: ConsentSettings = {
   aiMemoryConsent: true,
@@ -533,15 +505,6 @@ export const INITIAL_AUDIT_LOGS: AuditEvent[] = [
     timestamp: '2026-11-06T10:00:00Z',
     outcome: 'success',
     details: 'Verified PHQ-9 and GAD-7 translations and boundary scoring metrics.'
-  },
-  {
-    id: 'aud_2',
-    actor: 'user_sudipto',
-    action: 'AI_CONSENT_UPDATE',
-    resourceType: 'ConsentRecord',
-    timestamp: '2026-11-05T14:22:10Z',
-    outcome: 'success',
-    details: 'User updated chatbot memory consent to TRUE and Journal consent to FALSE.'
   },
   {
     id: 'aud_3',
