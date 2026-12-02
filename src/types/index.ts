@@ -22,6 +22,34 @@ export interface User {
   moodOptions?: string[];
 }
 
+export type SupportChatSenderRole = 'user' | 'admin' | 'super_admin';
+
+export interface SupportChatEdit {
+  content: string;
+  editedAt: string;
+  editorName: string;
+}
+
+export interface SupportChatMessage {
+  id: string;
+  userId: string;
+  senderId: string;
+  senderRole: SupportChatSenderRole;
+  senderName: string;
+  content: string;
+  createdAt: string;
+  updatedAt?: string;
+  edits: SupportChatEdit[];
+}
+
+export interface SupportConversation {
+  userId: string;
+  name: string;
+  email: string;
+  unreadCount: number;
+  latestMessage: SupportChatMessage;
+}
+
 export interface ConsentSettings {
   aiMemoryConsent: boolean;
   analyticsConsent: boolean;

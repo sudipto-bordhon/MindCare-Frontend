@@ -18,19 +18,30 @@ import {
   Award,
   Zap
 } from 'lucide-react';
-import { Language } from '../../types';
+import { Language, User } from '../../types';
 import { translations } from '../../data/translations';
+import { SupportChatPanel } from '../support/SupportChatPanel';
 
 interface LandingViewProps {
+  currentUser: User | null;
   language: Language;
+  supportUnreadCount: number;
+  onSupportUnreadCountChange: (count: number) => void;
+  supportRealtimeVersion: number;
   onGetStarted: () => void;
+  onOpenAuth: () => void;
   onExploreFeature: (tab: string) => void;
   onOpenCrisis: () => void;
 }
 
 export const LandingView: React.FC<LandingViewProps> = ({
+  currentUser,
   language,
+  supportUnreadCount,
+  onSupportUnreadCountChange,
+  supportRealtimeVersion,
   onGetStarted,
+  onOpenAuth,
   onExploreFeature,
   onOpenCrisis,
 }) => {
@@ -391,6 +402,16 @@ export const LandingView: React.FC<LandingViewProps> = ({
           </div>
         </div>
       </section>
+
+      <SupportChatPanel
+        key={currentUser?.id || 'guest'}
+        currentUser={currentUser}
+        language={language}
+        onOpenAuth={onOpenAuth}
+        onUnreadCountChange={onSupportUnreadCountChange}
+        realtimeVersion={supportRealtimeVersion}
+        sharedUnreadCount={supportUnreadCount}
+      />
     </div>
   );
 };

@@ -463,16 +463,16 @@ export const MindStatusAssessmentView: React.FC<MindStatusAssessmentViewProps> =
                   {chk.mood === 5 ? '😄' : chk.mood === 4 ? '🙂' : chk.mood === 3 ? '😐' : chk.mood === 2 ? '😔' : '😢'}
                 </span>
                 <div>
-                  <div className="font-bold text-slate-900 dark:text-white">
+                  <div className="font-bold text-slate-900 dark:text-white break-words">
                     {chk.moodLabel} • {chk.date}
                   </div>
                   {(chk.updatedAt || chk.createdAt) && (
-                    <div className="text-[11px] text-emerald-600 dark:text-emerald-400">
+                    <div className="text-[11px] wrap-break-word text-emerald-600 dark:text-emerald-400">
                       {isBn ? 'সময়: ' : 'Time: '}{formatCheckInTime(chk.updatedAt || chk.createdAt)}
                     </div>
                   )}
                   {chk.optionalNote && (
-                    <div className="text-[11px] text-slate-500 italic max-w-md truncate">
+                    <div className="text-[11px] text-slate-500 italic max-w-md truncate whitespace-pre-wrap">
                       "{chk.optionalNote}"
                     </div>
                   )}

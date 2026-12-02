@@ -22,11 +22,14 @@ import {
 } from 'lucide-react';
 import { User, Language, Theme } from '../types';
 import { translations } from '../data/translations';
+import { SupportMessageNotification } from '../features/support/SupportMessageNotification';
 
 interface NavbarProps {
   currentTab: string;
   onSelectTab: (tab: string) => void;
   currentUser: User | null;
+  supportUnreadCount: number;
+  onOpenSupportChat: () => void;
   onOpenAuth: () => void;
   onLogout: () => void;
   language: Language;
@@ -40,6 +43,8 @@ export const Navbar: React.FC<NavbarProps> = ({
   currentTab,
   onSelectTab,
   currentUser,
+  supportUnreadCount,
+  onOpenSupportChat,
   onOpenAuth,
   onLogout,
   language,
@@ -156,6 +161,12 @@ export const Navbar: React.FC<NavbarProps> = ({
               </span>
             </div>
           </div>
+          <SupportMessageNotification
+            currentUser={currentUser}
+            language={language}
+            unreadCount={supportUnreadCount}
+            onOpenSupportChat={onOpenSupportChat}
+          />
 
           {/* Desktop Navigation Tabs */}
           <nav className="hidden xl:flex flex-1 items-center justify-center gap-0.5">

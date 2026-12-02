@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { BookOpen, CheckCircle, FileText, Network, Pencil, Plus, RefreshCw, Trash2, Users, X } from 'lucide-react';
+import { BookOpen, CheckCircle, FileText, Network, Pencil, Plus, RefreshCw, Sparkles, Trash2, Users, X } from 'lucide-react';
 import type { AboutTeamMember, CrisisHelpline, Language, User } from '../../types';
 import { ABOUT_TEAM_MEMBER_IDS } from '../../data/initialData';
 import { INITIAL_CRISIS_HELPLINES } from '../../data/crisisHelplines';
@@ -13,6 +13,7 @@ interface AdminSupportPanelsProps {
   isCrisisActive: boolean;
   onOpenWebsiteGuide: () => void;
   onOpenWebsiteSummary: () => void;
+  onOpenWebsiteFeatures: () => void;
 }
 
 export const AdminSupportPanels: React.FC<AdminSupportPanelsProps> = ({
@@ -22,6 +23,7 @@ export const AdminSupportPanels: React.FC<AdminSupportPanelsProps> = ({
   isCrisisActive,
   onOpenWebsiteGuide,
   onOpenWebsiteSummary,
+  onOpenWebsiteFeatures,
 }) => {
   const isBn = language === 'bn';
   const adminHeaders = {
@@ -866,6 +868,16 @@ export const AdminSupportPanels: React.FC<AdminSupportPanelsProps> = ({
             >
               <Network className="h-3.5 w-3.5" aria-hidden="true" />
               {isBn ? 'সারাংশ' : 'Summary'}
+            </button>
+            <button
+              type="button"
+              onClick={onOpenWebsiteFeatures}
+              aria-label={isBn ? 'ওয়েবসাইটের ফিচার দেখুন' : 'View website features'}
+              title={isBn ? 'ওয়েবসাইটের ফিচার' : 'Website features'}
+              className="inline-flex min-h-8 items-center justify-center gap-1.5 rounded-lg bg-teal-700 px-2.5 py-1.5 text-xs font-semibold text-white transition hover:bg-teal-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 dark:bg-teal-600 dark:hover:bg-teal-500"
+            >
+              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+              {isBn ? 'ফিচার' : 'Features'}
             </button>
             <button
               type="button"

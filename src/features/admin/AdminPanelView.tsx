@@ -46,16 +46,22 @@ import type { SiteTheme } from '../../utils/siteTheme';
 import { AIKeysPanel } from './AIKeysPanel';
 import { AdminSupportPanels } from './AdminSupportPanels';
 import { DonationSettingsPanel } from './DonationSettingsPanel';
+import { SupportInboxPanel } from './SupportInboxPanel';
 import { SiteThemePanel } from './SiteThemePanel';
 
 const AdminWebsiteProjectReport = lazy(() => import('./AdminWebsiteProjectReport')
   .then(module => ({ default: module.AdminWebsiteProjectReport })));
 const AdminWebsiteQuickSummary = lazy(() => import('./AdminWebsiteQuickSummary')
   .then(module => ({ default: module.AdminWebsiteQuickSummary })));
+const AdminWebsiteFeatures = lazy(() => import('./AdminWebsiteFeatures')
+  .then(module => ({ default: module.AdminWebsiteFeatures })));
 
 interface AdminPanelViewProps {
   currentUser: User | null;
   language: Language;
+  supportUnreadCount: number;
+  supportRealtimeVersion: number;
+  onSupportUnreadCountChange: (count: number) => void;
   siteTheme: SiteTheme;
   onSiteThemeApplied: (theme: SiteTheme) => void;
 }
@@ -123,13 +129,16 @@ interface AdminContentResult {
 export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
   currentUser,
   language,
+  supportUnreadCount,
+  supportRealtimeVersion,
+  onSupportUnreadCountChange,
   siteTheme,
   onSiteThemeApplied,
 }) => {
   const t = translations[language];
   const isBn = language === 'bn';
 
-  const [activeTab, setActiveTab] = useState<'metrics' | 'users' | 'journal' | 'stress' | 'chats' | 'knowledge' | 'activities' | 'instruments' | 'audit' | 'about-team' | 'crisis-helplines' | 'ai-keys' | 'donations' | 'website-colors' | 'website-guide' | 'website-summary'>('metrics');
+  const [activeTab, setActiveTab] = useState<'metrics' | 'users' | 'journal' | 'stress' | 'chats' | 'support-inbox' | 'knowledge' | 'activities' | 'instruments' | 'audit' | 'about-team' | 'crisis-helplines' | 'ai-keys' | 'donations' | 'website-colors' | 'website-guide' | 'website-summary' | 'website-features'>('metrics');
   const [futureFeatureNotice, setFutureFeatureNotice] = useState<'specialists' | 'clinics' | null>(null);
   const [allJournalEntries, setAllJournalEntries] = useState<JournalEntry[]>([]);
   const [allCheckIns, setAllCheckIns] = useState<CheckIn[]>([]);
@@ -151,6 +160,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
   const [activityLoadError, setActivityLoadError] = useState<string | null>(null);
   const [activityLoading, setActivityLoading] = useState(false);
   const [adminContentError, setAdminContentError] = useState<string | null>(null);
+  const [supportTargetUserId, setSupportTargetUserId] = useState<string | null>(null);
   const [journalContentVisible, setJournalContentVisible] = useState(true);
   const [managedUsers, setManagedUsers] = useState<User[]>([]);
   const [activityItems, setActivityItems] = useState<WellnessActivity[]>(() => {
@@ -863,6 +873,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
     { id: 'journal' as const, label: isBn ? 'জার্নাল' : 'Journal', icon: FileText, description: isBn ? 'গোপনীয় ডেটা' : 'Private data' },
     { id: 'stress' as const, label: isBn ? 'স্ট্রেস রিপোর্ট' : 'Stress reports', icon: Activity, description: isBn ? 'সাপ্তাহিক ট্রেন্ড' : 'Weekly trends' },
     { id: 'chats' as const, label: isBn ? 'চ্যাটবট চ্যাট' : 'Chatbot chats', icon: MessageSquare, description: isBn ? 'কথোপকথন' : 'Conversations' },
+    { id: 'support-inbox' as const, label: isBn ? 'ব্যবহারকারীর বার্তা' : 'User feedback', icon: MessageSquare, description: isBn ? 'সমস্যা ও পরামর্শ' : 'Issues and suggestions' },
     { id: 'knowledge' as const, label: isBn ? 'জ্ঞান কার্ড' : 'Knowledge', icon: BookOpen, description: isBn ? 'লাইব্রেরি কনটেন্ট' : 'Library content' },
     { id: 'activities' as const, label: isBn ? 'অ্যাক্টিভিটি' : 'Activities', icon: Sparkles, description: isBn ? 'সেল্ফ-কেয়ার' : 'Self-care tools' },
     { id: 'ai-keys' as const, label: isBn ? 'AI API Keys' : 'AI API keys', icon: KeyRound, description: isBn ? 'AI provider keys পরিচালনা' : 'Manage AI provider keys' },
@@ -992,6 +1003,11 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                     <span className="block text-xs font-bold whitespace-nowrap">{item.label}</span>
                     <span className={`hidden lg:block text-[10px] truncate ${isActive ? 'text-emerald-100' : 'text-slate-400'}`}>{item.description}</span>
                   </span>
+                  {item.id === 'support-inbox' && supportUnreadCount > 0 && (
+                    <span className="ml-auto inline-flex min-w-5 items-center justify-center rounded-full bg-rose-600 px-1.5 py-0.5 text-[9px] font-extrabold text-white">
+                      {supportUnreadCount > 99 ? '99+' : supportUnreadCount}
+                    </span>
+                  )}
                   {isFutureFeature && <span className="hidden lg:inline-flex ml-auto rounded-full bg-amber-100 dark:bg-amber-950/60 px-1.5 py-0.5 text-[9px] font-bold text-amber-700 dark:text-amber-300">Soon</span>}
                 </button>
               );
@@ -1184,17 +1200,17 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
 
           <div className="divide-y divide-slate-100 dark:divide-slate-700 text-xs">
             {visibleUsers.map((usr) => (
-              <div key={usr.id} className="py-3 flex items-center justify-between">
-                <div>
+              <div key={usr.id} className="flex flex-col gap-3 py-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0">
                   <div className="font-bold text-slate-900 dark:text-white">{usr.name}</div>
-                  <div className="text-[11px] text-slate-500">{usr.email} • Age Group: {usr.ageBand}</div>
+                  <div className="truncate text-[11px] text-slate-500">{usr.email} • Age Group: {usr.ageBand}</div>
                   <div className="flex flex-wrap gap-2 mt-1 text-[10px] text-slate-400">
                     <span>{getUserRecordCount('checkins', usr.id)} check-ins</span>
                     <span>{getUserRecordCount('screenings', usr.id)} screenings</span>
                     <span>{getUserRecordCount('journal', usr.id)} journal</span>
                   </div>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-950 text-[10px] font-bold">
                     Active
                   </span>
@@ -1203,6 +1219,19 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                   </span>
                   {usr.id !== currentUser?.id && (
                     <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSupportTargetUserId(usr.id);
+                          setActiveTab('support-inbox');
+                        }}
+                        aria-label={`${isBn ? 'বার্তা পাঠান' : 'Message'}: ${usr.name}`}
+                        title={isBn ? 'এই ব্যবহারকারীকে বার্তা পাঠান' : 'Message this user'}
+                        className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-emerald-200 px-2 py-1.5 text-[10px] font-bold text-emerald-700 transition hover:bg-emerald-50 dark:border-emerald-800 dark:text-emerald-300 dark:hover:bg-emerald-950/40"
+                      >
+                        <MessageSquare className="h-3.5 w-3.5" />
+                        <span>{isBn ? 'বার্তা' : 'Message'}</span>
+                      </button>
                       <select
                         value={usr.role}
                         onChange={event => handleRoleChange(usr, event.target.value as User['role'])}
@@ -1403,6 +1432,16 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
               ))}
           </section>
         </div>
+      )}
+
+      {activeTab === 'support-inbox' && (
+        <SupportInboxPanel
+          currentUser={currentUser}
+          language={language}
+          initialUserId={supportTargetUserId}
+          realtimeVersion={supportRealtimeVersion}
+          onUnreadCountChange={onSupportUnreadCountChange}
+        />
       )}
 
       {activeTab === 'chats' && (
@@ -1655,7 +1694,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
 
       <AIKeysPanel currentUser={currentUser} language={language} isActive={activeTab === 'ai-keys'} />
 
-      {activeTab !== 'website-guide' && activeTab !== 'website-summary' && (
+      {activeTab !== 'website-guide' && activeTab !== 'website-summary' && activeTab !== 'website-features' && (
         <AdminSupportPanels
           currentUser={currentUser}
           language={language}
@@ -1663,6 +1702,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
           isCrisisActive={activeTab === 'crisis-helplines'}
           onOpenWebsiteGuide={() => setActiveTab('website-guide')}
           onOpenWebsiteSummary={() => setActiveTab('website-summary')}
+          onOpenWebsiteFeatures={() => setActiveTab('website-features')}
         />
       )}
       {activeTab === 'website-guide' && (
@@ -1689,6 +1729,20 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
           )}
         >
           <AdminWebsiteQuickSummary
+            language={language}
+            onBack={() => setActiveTab('about-team')}
+          />
+        </Suspense>
+      )}
+      {activeTab === 'website-features' && (
+        <Suspense
+          fallback={(
+            <p role="status" className="rounded-2xl border border-slate-200 bg-white p-5 text-sm text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
+              {isBn ? 'ওয়েবসাইটের ফিচার লোড হচ্ছে...' : 'Loading website features...'}
+            </p>
+          )}
+        >
+          <AdminWebsiteFeatures
             language={language}
             onBack={() => setActiveTab('about-team')}
           />

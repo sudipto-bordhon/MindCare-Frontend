@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useLayoutEffect } from 'react';
+import { io } from 'socket.io-client';
 import { 
   User, 
   Language, 
@@ -40,6 +41,7 @@ import { SettingsView } from './features/settings/SettingsView';
 import { AdminPanelView } from './features/admin/AdminPanelView';
 import { EducationView } from './features/education/EducationView';
 import { AboutView } from './features/about/AboutView';
+import { SupportChatWidget } from './features/support/SupportChatWidget';
 
 import { Heart, ShieldCheck, PhoneCall, Globe } from 'lucide-react';
 
@@ -200,6 +202,82 @@ export default function App() {
   });
   const [dataLoadedUserId, setDataLoadedUserId] = useState<string | null>(null);
   const [dataError, setDataError] = useState<string | null>(null);
+  const [supportUnreadCount, setSupportUnreadCount] = useState(0);
+  const [supportRealtimeVersion, setSupportRealtimeVersion] = useState(0);
+  const [supportChatOpen, setSupportChatOpen] = useState(false);
+
+  useEffect(() => {
+    const isAdmin = currentUser?.role === 'admin' || currentUser?.role === 'super_admin';
+    const token = isAdmin ? currentUser?.adminToken : currentUser?.userToken;
+    if (!token) {
+      setSupportUnreadCount(0);
+      return;
+    }
+
+    let active = true;
+    let requestInProgress = false;
+    let refreshRequested = false;
+    const controller = new AbortController();
+    const loadUnreadCount = async () => {
+      if (requestInProgress) {
+        refreshRequested = true;
+        return;
+      }
+      requestInProgress = true;
+      try {
+        do {
+          refreshRequested = false;
+          const response = await fetch(
+            isAdmin
+              ? apiUrl('/api/support-chat/admin/unread-count?poll=1')
+              : apiUrl('/api/support-chat/messages'),
+            {
+              headers: isAdmin
+                ? { 'x-admin-token': token }
+                : { 'x-user-token': token },
+              signal: controller.signal,
+            }
+          );
+          const data = await response.json() as { error?: string; unreadCount?: number };
+          if (!response.ok) throw new Error(data.error || 'Unread support messages could not be loaded.');
+          if (active) setSupportUnreadCount(data.unreadCount || 0);
+        } while (active && refreshRequested);
+      } catch (error) {
+        if (active && !(error instanceof Error && error.name === 'AbortError')) {
+          console.error('Support unread notification load error:', error);
+        }
+      } finally {
+        requestInProgress = false;
+      }
+    };
+
+    const socket = io(apiUrl('/'), {
+      auth: isAdmin ? { adminToken: token } : { userToken: token },
+    });
+    const handleSupportMessage = () => {
+      setSupportRealtimeVersion(version => version + 1);
+      void loadUnreadCount();
+    };
+    const handleUnreadCount = (data: { unreadCount?: number }) => {
+      if (active) setSupportUnreadCount(data.unreadCount || 0);
+    };
+
+    socket.on('support:message', handleSupportMessage);
+    socket.on('support:unread-count', handleUnreadCount);
+    socket.on('connect', () => void loadUnreadCount());
+    socket.on('connect_error', error => {
+      console.error('Support realtime connection error:', error);
+    });
+
+    void loadUnreadCount();
+    const intervalId = window.setInterval(() => void loadUnreadCount(), 30000);
+    return () => {
+      active = false;
+      controller.abort();
+      window.clearInterval(intervalId);
+      socket.disconnect();
+    };
+  }, [currentUser?.adminToken, currentUser?.role, currentUser?.userToken]);
 
   useLayoutEffect(() => {
     window.scrollTo(0, 0);
@@ -840,6 +918,8 @@ export default function App() {
         currentTab={currentTab}
         onSelectTab={setCurrentTab}
         currentUser={currentUser}
+        supportUnreadCount={supportUnreadCount}
+        onOpenSupportChat={() => setSupportChatOpen(true)}
         onOpenAuth={() => setIsAuthModalOpen(true)}
         onLogout={handleLogout}
         language={language}
@@ -877,7 +957,12 @@ export default function App() {
         {/* Public Route: Home */}
         {currentTab === 'home' && (
           <LandingView
+            currentUser={currentUser}
             language={language}
+            supportUnreadCount={supportUnreadCount}
+            onSupportUnreadCountChange={setSupportUnreadCount}
+            supportRealtimeVersion={supportRealtimeVersion}
+            onOpenAuth={() => setIsAuthModalOpen(true)}
             onGetStarted={() => {
               if (currentUser) {
                 setCurrentTab('dashboard');
@@ -1016,6 +1101,9 @@ export default function App() {
           <AdminPanelView
             currentUser={currentUser}
             language={language}
+            supportRealtimeVersion={supportRealtimeVersion}
+            supportUnreadCount={supportUnreadCount}
+            onSupportUnreadCountChange={setSupportUnreadCount}
             siteTheme={siteTheme}
             onSiteThemeApplied={setSiteTheme}
           />
@@ -1063,6 +1151,17 @@ export default function App() {
           </div>
         </div>
       </footer>
+
+      <SupportChatWidget
+        currentUser={currentUser}
+        language={language}
+        unreadCount={supportUnreadCount}
+        realtimeVersion={supportRealtimeVersion}
+        open={supportChatOpen}
+        onOpenChange={setSupportChatOpen}
+        onOpenAuth={() => setIsAuthModalOpen(true)}
+        onUnreadCountChange={setSupportUnreadCount}
+      />
 
       {/* Crisis Emergency Modal */}
       <CrisisModal
