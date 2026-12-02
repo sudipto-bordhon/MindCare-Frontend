@@ -379,7 +379,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
         {/* 7-Day Trend Preview (Left 7 Cols) */}
         <div className="lg:col-span-7 bg-white dark:bg-slate-800 p-6 sm:p-7 rounded-3xl border border-slate-200 dark:border-slate-700 shadow-xs space-y-6">
-          <div className="flex items-center justify-between gap-3">
+          <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <h3 className="font-bold text-base text-slate-900 dark:text-white">
                 {isBn ? 'গত ৭ দিনের মেজাজ ও ঘুমের ধারা' : '7-Day Wellness & Mood Rhythm'}
@@ -388,7 +388,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 {isBn ? 'স্বাভাবিক পরিবর্তন ও দৈনন্দিন ভারসাম্য' : 'Recent self-reported check-in trajectory'}
               </p>
             </div>
-            <div className="flex shrink-0 items-center gap-2">
+            <div className="flex w-full items-center gap-2 sm:w-auto sm:shrink-0">
               <button
                 type="button"
                 onClick={() => setShowCheckInHistory(true)}
@@ -656,7 +656,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
       {showCheckInHistory && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/60 p-3 backdrop-blur-sm sm:p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="dashboard-check-in-history-title"
@@ -665,7 +665,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           }}
         >
           <section className="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900">
-            <header className="flex items-start justify-between gap-4 border-b border-slate-100 p-5 dark:border-slate-800">
+            <header className="flex items-start justify-between gap-4 border-b border-slate-100 p-4 dark:border-slate-800 sm:p-5">
               <div>
                 <h2 id="dashboard-check-in-history-title" className="text-lg font-extrabold text-slate-900 dark:text-white">
                   {isBn ? 'Mind Status check-in ইতিহাস' : 'Mind Status Check-in History'}
@@ -686,7 +686,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </button>
             </header>
 
-            <div className="overflow-y-auto p-5">
+            <div className="min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-5">
               {sortedCheckIns.length === 0 ? (
                 <div className="rounded-2xl border border-dashed border-slate-300 py-12 text-center dark:border-slate-700">
                   <Clock3 className="mx-auto h-8 w-8 text-slate-400" aria-hidden="true" />

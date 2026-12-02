@@ -943,34 +943,34 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
       </div>
 
       {/* Live platform overview */}
-      <section className="rounded-3xl bg-slate-900 dark:bg-slate-950 p-5 sm:p-6 text-white shadow-xl shadow-slate-900/10">
+      <section className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-slate-800 sm:p-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-5">
           <div>
-            <h2 className="text-lg font-extrabold mt-1">{isBn ? 'সিস্টেম পারফরম্যান্স ও ব্যবহার' : 'System performance & usage'}</h2>
+            <h2 className="mt-1 text-lg font-extrabold text-slate-900 dark:text-white">{isBn ? 'সিস্টেম পারফরম্যান্স ও ব্যবহার' : 'System performance & usage'}</h2>
           </div>
-          <button onClick={refreshAdminData} className="inline-flex items-center gap-2 self-start px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold transition">
+          <button onClick={refreshAdminData} className="inline-flex items-center gap-2 self-start rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-700">
             <RefreshCw className="w-3.5 h-3.5" />
             {isBn ? 'রিফ্রেশ' : 'Refresh data'}
           </button>
         </div>
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           {[
-            { label: t.admin.totalUsers, value: adminStats.users, icon: Users, tone: 'text-emerald-300' },
-            { label: t.admin.checkInsLogged, value: adminStats.checkIns, icon: Activity, tone: 'text-cyan-300' },
-            { label: t.admin.screeningsDone, value: adminStats.screenings, icon: ClipboardCheck, tone: 'text-blue-300' },
-            { label: isBn ? 'জার্নাল এন্ট্রি' : 'Journal entries', value: adminStats.journals, icon: FileText, tone: 'text-violet-300' },
+            { label: t.admin.totalUsers, value: adminStats.users, icon: Users, tone: 'text-emerald-600 dark:text-emerald-400' },
+            { label: t.admin.checkInsLogged, value: adminStats.checkIns, icon: Activity, tone: 'text-cyan-600 dark:text-cyan-400' },
+            { label: t.admin.screeningsDone, value: adminStats.screenings, icon: ClipboardCheck, tone: 'text-blue-600 dark:text-blue-400' },
+            { label: isBn ? 'জার্নাল এন্ট্রি' : 'Journal entries', value: adminStats.journals, icon: FileText, tone: 'text-violet-600 dark:text-violet-400' },
           ].map(({ label, value, icon: Icon, tone }) => (
-            <div key={label} className="rounded-2xl bg-white/10 border border-white/10 p-4">
+            <div key={label} className="rounded-2xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-900">
               <Icon className={`w-4 h-4 ${tone}`} />
-              <div className="text-2xl font-black mt-3">{value.toLocaleString()}</div>
-              <div className="text-[11px] text-slate-300 mt-1">{label}</div>
+              <div className="mt-3 text-2xl font-black text-slate-900 dark:text-white">{value.toLocaleString()}</div>
+              <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">{label}</div>
             </div>
           ))}
         </div>
-        <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-[11px] text-slate-300">
-          <span className="inline-flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-emerald-400" /> {isBn ? 'সিস্টেম সচল' : 'All systems operational'}</span>
+        <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-[11px] text-slate-500 dark:text-slate-400">
+          <span className="inline-flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-emerald-500" /> {isBn ? 'সিস্টেম সচল' : 'All systems operational'}</span>
           <span>{isBn ? 'সর্বশেষ আপডেট' : 'Last updated'} {lastUpdated.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
-          <span className="inline-flex items-center gap-1.5"><DatabaseZap className="w-3.5 h-3.5 text-cyan-300" /> {isBn ? 'ডেটা লোকাল-সেফ' : 'Privacy-first storage'}</span>
+          <span className="inline-flex items-center gap-1.5"><DatabaseZap className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400" /> {isBn ? 'ডেটা লোকাল-সেফ' : 'Privacy-first storage'}</span>
         </div>
       </section>
 

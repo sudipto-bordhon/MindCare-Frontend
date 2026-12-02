@@ -167,7 +167,7 @@ export const MindStatusAssessmentView: React.FC<MindStatusAssessmentViewProps> =
     <div className="max-w-4xl mx-auto space-y-8 pb-16">
       {/* Header */}
       <div className="text-center max-w-xl mx-auto space-y-2">
-        <h1 className="text-3xl font-extrabold text-slate-900 dark:text-white">
+        <h1 className="whitespace-nowrap text-[clamp(1rem,5vw,1.875rem)] font-extrabold text-slate-900 dark:text-white sm:text-3xl">
           {t.assessment.title}
         </h1>
         <p className="text-sm text-slate-600 dark:text-slate-400">
@@ -216,7 +216,7 @@ export const MindStatusAssessmentView: React.FC<MindStatusAssessmentViewProps> =
         </div>
       )}
 
-      <form onSubmit={handleSubmit} className="bg-white dark:bg-slate-800 rounded-3xl border border-emerald-100 dark:border-slate-700 shadow-sm p-6 sm:p-8 space-y-8">
+      <form onSubmit={handleSubmit} className="space-y-8 rounded-3xl border border-emerald-100 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-800 sm:p-8">
         {/* 1. Mood Selection (Interactive Faces) */}
         <div className="space-y-3">
           <label className="block text-sm font-bold text-slate-900 dark:text-white">
@@ -404,7 +404,7 @@ export const MindStatusAssessmentView: React.FC<MindStatusAssessmentViewProps> =
             value={note}
             onChange={(e) => setNote(e.target.value)}
             placeholder={t.assessment.notesPlaceholder}
-            className="w-full p-3.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            className="min-h-24 min-w-0 w-full max-w-full resize-y rounded-2xl border border-slate-200 bg-white p-3.5 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
           />
         </div>
 
@@ -435,16 +435,16 @@ export const MindStatusAssessmentView: React.FC<MindStatusAssessmentViewProps> =
       </form>
 
       {/* History Log Section */}
-      <div className="bg-white dark:bg-slate-800 rounded-3xl border border-slate-200 dark:border-slate-700 p-6 sm:p-8 space-y-4">
-        <div className="flex items-center justify-between gap-3">
-          <h3 className="font-bold text-base text-slate-900 dark:text-white flex items-center gap-2">
-            <Calendar className="w-4 h-4 text-emerald-600" />
-            <span>{isBn ? 'পূর্ববর্তী চেক-ইন ইতিহাস' : 'Recent Mind Check-in History'}</span>
+      <div className="space-y-4 rounded-3xl border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-800 sm:p-8">
+        <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <h3 className="flex min-w-0 items-start gap-2 text-base font-bold text-slate-900 dark:text-white sm:items-center">
+            <Calendar className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 sm:mt-0" />
+            <span className="min-w-0 break-words">{isBn ? 'পূর্ববর্তী চেক-ইন ইতিহাস' : 'Recent Mind Check-in History'}</span>
           </h3>
           <button
             type="button"
             onClick={() => setIsHistoryOpen(true)}
-            className="shrink-0 inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/50 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+            className="inline-flex w-full shrink-0 items-center justify-center gap-1.5 rounded-xl border border-emerald-200 px-3 py-2 text-xs font-bold text-emerald-700 transition hover:bg-emerald-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 dark:border-emerald-800 dark:text-emerald-300 dark:hover:bg-emerald-950/50 sm:w-auto"
           >
             <History className="w-3.5 h-3.5" />
             <span>{isBn ? 'সব ইতিহাস' : 'History'}</span>
@@ -479,7 +479,7 @@ export const MindStatusAssessmentView: React.FC<MindStatusAssessmentViewProps> =
                 </div>
               </div>
 
-              <div className="flex items-center gap-3 text-[11px] text-slate-600 dark:text-slate-400">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-[11px] text-slate-600 dark:text-slate-400">
                 <span>{chk.sleepHours}h sleep</span>
                 <span>•</span>
                 <span>Stress {chk.stressLevel}/10</span>
@@ -493,81 +493,81 @@ export const MindStatusAssessmentView: React.FC<MindStatusAssessmentViewProps> =
                 </div>
               </div>
 
-              {isHistoryOpen && (
-                <div
-                  className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm"
-                  role="dialog"
-                  aria-modal="true"
-                  aria-labelledby="check-in-history-title"
-                  onMouseDown={(event) => {
-                    if (event.target === event.currentTarget) setIsHistoryOpen(false);
-                  }}
-                >
-                  <div className="w-full max-w-2xl max-h-[85vh] overflow-hidden rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl">
-                    <div className="flex items-center justify-between gap-3 p-5 border-b border-slate-100 dark:border-slate-800">
-                      <div>
-                        <h2 id="check-in-history-title" className="text-lg font-extrabold text-slate-900 dark:text-white">
-                          {isBn ? 'সম্পূর্ণ চেক-ইন ইতিহাস' : 'Complete Check-in History'}
-                        </h2>
-                        <p className="text-xs text-slate-500 mt-1">
-                          {checkIns.length} {isBn ? 'টি রেকর্ড' : 'records'}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setIsHistoryOpen(false)}
-                        className="p-2 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
-                        aria-label={isBn ? 'বন্ধ করুন' : 'Close history'}
-                      >
-                        <X className="w-5 h-5" />
-                      </button>
-                    </div>
-
-                    <div className="max-h-[calc(85vh-96px)] overflow-y-auto p-5">
-                      {checkIns.length === 0 ? (
-                        <div className="py-10 text-center text-sm text-slate-500">
-                          {isBn ? 'এখনও কোনো চেক-ইন নেই।' : 'No check-ins recorded yet.'}
-                        </div>
-                      ) : (
-                        <div className="divide-y divide-slate-100 dark:divide-slate-800">
-                          {[...recentCheckIns].reverse().map((chk) => (
-                            <div key={chk.id} className="py-4 first:pt-0 last:pb-0 space-y-2">
-                              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
-                                <div className="flex items-center gap-3">
-                                  <span className="text-2xl">
-                                    {chk.mood === 5 ? '😄' : chk.mood === 4 ? '🙂' : chk.mood === 3 ? '😐' : chk.mood === 2 ? '😔' : '😢'}
-                                  </span>
-                                  <div>
-                                    <div className="font-bold text-sm text-slate-900 dark:text-white">
-                                      {chk.moodLabel}
-                                    </div>
-                                    <div className="text-xs text-emerald-600 dark:text-emerald-400">
-                                      {chk.date}{(chk.updatedAt || chk.createdAt) ? ` • ${formatCheckInTime(chk.updatedAt || chk.createdAt)}` : ''}
-                                    </div>
-                                  </div>
-                                </div>
-                                <div className="flex flex-wrap gap-2 text-[11px] text-slate-600 dark:text-slate-400">
-                                  <span className="px-2 py-1 rounded-lg bg-blue-50 dark:bg-blue-950/40">{chk.sleepHours}h sleep</span>
-                                  <span className="px-2 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/40">Stress {chk.stressLevel}/10</span>
-                                  <span className="px-2 py-1 rounded-lg bg-violet-50 dark:bg-violet-950/40">Energy {chk.energyLevel}/10</span>
-                                </div>
-                              </div>
-                              {chk.optionalNote && (
-                                <p className="pl-11 text-xs text-slate-600 dark:text-slate-300 whitespace-pre-wrap">
-                                  “{chk.optionalNote}”
-                                </p>
-                              )}
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              )}
             </div>
           ))}
         </div>
+        {isHistoryOpen && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/60 p-3 backdrop-blur-sm sm:p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="check-in-history-title"
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget) setIsHistoryOpen(false);
+            }}
+          >
+            <div className="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900">
+              <div className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-100 p-4 dark:border-slate-800 sm:p-5">
+                <div className="min-w-0">
+                  <h2 id="check-in-history-title" className="text-lg font-extrabold text-slate-900 dark:text-white">
+                    {isBn ? 'সম্পূর্ণ চেক-ইন ইতিহাস' : 'Complete Check-in History'}
+                  </h2>
+                  <p className="mt-1 text-xs text-slate-500">
+                    {checkIns.length} {isBn ? 'টি রেকর্ড' : 'records'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsHistoryOpen(false)}
+                  className="shrink-0 rounded-xl p-2 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                  aria-label={isBn ? 'বন্ধ করুন' : 'Close history'}
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+
+              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-5">
+                {checkIns.length === 0 ? (
+                  <div className="py-10 text-center text-sm text-slate-500">
+                    {isBn ? 'এখনও কোনো চেক-ইন নেই।' : 'No check-ins recorded yet.'}
+                  </div>
+                ) : (
+                  <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {[...recentCheckIns].reverse().map((chk) => (
+                      <div key={chk.id} className="space-y-2 py-4 first:pt-0 last:pb-0">
+                        <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-start">
+                          <div className="flex items-center gap-3">
+                            <span className="text-2xl">
+                              {chk.mood === 5 ? '😄' : chk.mood === 4 ? '🙂' : chk.mood === 3 ? '😐' : chk.mood === 2 ? '😔' : '😢'}
+                            </span>
+                            <div className="min-w-0">
+                              <div className="break-words text-sm font-bold text-slate-900 dark:text-white">
+                                {chk.moodLabel}
+                              </div>
+                              <div className="text-xs text-emerald-600 dark:text-emerald-400">
+                                {chk.date}{(chk.updatedAt || chk.createdAt) ? ` • ${formatCheckInTime(chk.updatedAt || chk.createdAt)}` : ''}
+                              </div>
+                            </div>
+                          </div>
+                          <div className="flex flex-wrap gap-2 text-[11px] text-slate-600 dark:text-slate-400 sm:justify-end">
+                            <span className="rounded-lg bg-blue-50 px-2 py-1 dark:bg-blue-950/40">{chk.sleepHours}h sleep</span>
+                            <span className="rounded-lg bg-amber-50 px-2 py-1 dark:bg-amber-950/40">Stress {chk.stressLevel}/10</span>
+                            <span className="rounded-lg bg-violet-50 px-2 py-1 dark:bg-violet-950/40">Energy {chk.energyLevel}/10</span>
+                          </div>
+                        </div>
+                        {chk.optionalNote && (
+                          <p className="whitespace-pre-wrap pl-11 text-xs text-slate-600 dark:text-slate-300">
+                            “{chk.optionalNote}”
+                          </p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

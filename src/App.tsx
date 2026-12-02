@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useLayoutEffect } from 'react';
 import { 
   User, 
   Language, 
@@ -200,6 +200,10 @@ export default function App() {
   });
   const [dataLoadedUserId, setDataLoadedUserId] = useState<string | null>(null);
   const [dataError, setDataError] = useState<string | null>(null);
+
+  useLayoutEffect(() => {
+    window.scrollTo(0, 0);
+  }, [currentTab]);
 
   // Sync theme
   useEffect(() => {

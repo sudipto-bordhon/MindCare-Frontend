@@ -2,7 +2,6 @@ import React, { useState, useRef, useEffect } from 'react';
 import { 
   Bot, 
   Send, 
-  Sparkles, 
   ShieldCheck, 
   Trash2, 
   Settings2, 
@@ -459,7 +458,6 @@ export const AIAssistantView: React.FC<AIAssistantViewProps> = ({
                 </span>
               </div>
               <p className="mt-1 max-w-2xl text-xs leading-relaxed text-white/75 sm:text-sm">{t.ai.subtitle}</p>
-              <p className="mt-2 max-w-2xl text-[11px] leading-relaxed text-white/75">{t.ai.adminReviewNotice}</p>
             </div>
           </div>
 
@@ -638,24 +636,6 @@ export const AIAssistantView: React.FC<AIAssistantViewProps> = ({
           </section>
 
           <section className="rounded-3xl border border-slate-200/80 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-800 sm:p-5">
-            <div className="mb-3 flex items-center gap-2 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-              <Sparkles className="h-3.5 w-3.5 text-violet-500" />
-              <span>{isBn ? 'কথা শুরু করতে একটি বিষয় বেছে নিন' : 'Not sure what to say? Start with one of these'}</span>
-            </div>
-            <div className="mb-4 flex flex-wrap gap-2">
-              {t.ai.quickPills.map((pill, idx) => (
-                <button
-                  key={idx}
-                  type="button"
-                  onClick={() => handleSend(pill)}
-                  disabled={loading}
-                  className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-left text-[11px] font-medium leading-relaxed text-slate-600 transition hover:border-violet-300 hover:bg-violet-50 hover:text-violet-800 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900/60 dark:text-slate-300 dark:hover:border-violet-700 dark:hover:bg-violet-950/40 dark:hover:text-violet-200 sm:text-xs"
-                >
-                  {pill}
-                </button>
-              ))}
-            </div>
-
             <form
               onSubmit={(e) => {
                 e.preventDefault();

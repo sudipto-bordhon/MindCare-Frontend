@@ -34,6 +34,14 @@
   }
 }
 
+@media (max-width: 640px) {
+  body input,
+  body select,
+  body textarea {
+    font-size: 16px;
+  }
+}
+
 /* Custom scrollbars for clean aesthetic */
 ::-webkit-scrollbar {
   width: 6px;
