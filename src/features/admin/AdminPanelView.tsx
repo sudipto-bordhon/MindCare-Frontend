@@ -91,6 +91,7 @@ interface AdminAuditRecord {
   action: string;
   resourceType: string;
   targetId: string;
+  details?: Record<string, unknown>;
   timestamp: string;
 }
 
@@ -2208,6 +2209,16 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                   {isBn ? 'পরিচালিত রিসোর্স' : 'Managed resource'}: {aud.resourceType}
                   {aud.targetId ? ` • ${aud.targetId}` : ''}
                 </div>
+                {aud.details && Object.keys(aud.details).length > 0 && (
+                  <div className="pt-2">
+                    <div className="mb-1 font-semibold text-slate-700 dark:text-slate-300">
+                      {isBn ? 'পরিবর্তনের বিস্তারিত' : 'Change details'}
+                    </div>
+                    <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-white/70 p-3 font-mono text-[10px] text-slate-600 dark:bg-slate-900/40 dark:text-slate-300">
+                      {JSON.stringify(aud.details, null, 2)}
+                    </pre>
+                  </div>
+                )}
                 <div className="text-[10px] text-slate-400">
                   {isBn ? 'পরিচালক' : 'Actor'}: <span className="font-semibold">{managedUsers.find(user => user.id === aud.actorId)?.name || aud.actorId}</span> • {aud.actorRole}
                 </div>
