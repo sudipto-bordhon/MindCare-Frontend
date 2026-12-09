@@ -234,7 +234,7 @@ Not intended as a clinical diagnosis.`;
   };
 
   return (
-    <div className="max-w-6xl mx-auto space-y-7 pb-16">
+    <div className="w-full max-w-6xl mx-auto min-w-0 space-y-7 pb-16">
       {/* Top Header */}
       <div className="rounded-3xl border border-emerald-100 dark:border-emerald-900/60 bg-gradient-to-br from-white via-emerald-50/60 to-teal-50/70 dark:from-slate-800 dark:via-slate-800 dark:to-emerald-950/30 p-5 sm:p-7 shadow-sm">
         <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-5">
@@ -562,7 +562,7 @@ Not intended as a clinical diagnosis.`;
           </div>
 
       {/* Chart 1: Daily Mood & Sleep Trend */}
-      <div className="bg-white dark:bg-slate-800 rounded-3xl border border-slate-200 dark:border-slate-700 p-5 sm:p-7 shadow-sm space-y-5">
+      <div className="w-full max-w-full min-w-0 overflow-hidden bg-white dark:bg-slate-800 rounded-3xl border border-slate-200 dark:border-slate-700 p-5 sm:p-7 shadow-sm space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h3 className="font-bold text-base sm:text-lg text-slate-900 dark:text-white flex items-center gap-2">
@@ -575,7 +575,7 @@ Not intended as a clinical diagnosis.`;
               {isBn ? `${periodLabel} এর দৈনিক মেজাজ ও ঘুম ঘণ্টা` : `Daily self-reported mood and sleep duration (${periodLabel})`}
             </p>
           </div>
-          <div className="flex items-center gap-3 text-xs">
+          <div className="flex flex-wrap items-center gap-3 text-xs">
             <span className="flex items-center gap-1.5 text-emerald-600 font-semibold">
               <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
               {isBn ? 'মেজাজ' : 'Mood (1-5)'}
@@ -592,25 +592,34 @@ Not intended as a clinical diagnosis.`;
           <div className="rounded-2xl bg-slate-50 dark:bg-slate-900/60 p-8 text-center text-sm text-slate-500">
             {isBn ? 'এই সময়সীমায় চার্ট দেখানোর মতো কোনো check-in নেই।' : 'No check-ins available to chart for this period.'}
           </div>
-        ) : <div className="h-60 pt-6">
-          <div className="flex items-end justify-between h-44 gap-3 border-b border-slate-200 dark:border-slate-700 pb-2 px-3">
+        ) : <div className="h-60 pt-6 overflow-x-auto overflow-y-hidden">
+          <div
+            className="flex items-end h-44 gap-2 sm:gap-3 border-b border-slate-200 dark:border-slate-700 pb-2 px-2 sm:px-3"
+            style={{
+              minWidth: timeRange === '30d' ? '720px' : '100%',
+              width: '100%',
+            }}
+          >
             {recent.map((c, i) => {
-              const day = new Date(c.date).toLocaleDateString(language === 'bn' ? 'bn-BD' : 'en-US', { weekday: 'short' });
+              const day = new Date(`${c.date}T00:00:00`).toLocaleDateString(
+                language === 'bn' ? 'bn-BD' : 'en-US',
+                timeRange === '30d' ? { day: 'numeric' } : { weekday: 'short' }
+              );
               const moodHeight = (c.mood / 5) * 100;
               const sleepHeight = (c.sleepHours / 10) * 100;
               return (
                 <div key={i} className="flex-1 flex flex-col items-center gap-2 group">
-                  <div className="flex items-end gap-1 h-36">
+                  <div className="flex items-end gap-0.5 sm:gap-1 h-36">
                     {/* Mood Bar */}
                     <div 
                       style={{ height: `${moodHeight}%` }}
-                      className="w-3.5 sm:w-5 bg-gradient-to-t from-emerald-600 to-teal-400 rounded-t-md transition-all group-hover:brightness-110"
+                      className={`${timeRange === '30d' ? 'w-2 sm:w-3' : 'w-3.5 sm:w-5'} bg-gradient-to-t from-emerald-600 to-teal-400 rounded-t-md transition-all group-hover:brightness-110`}
                       title={`Mood: ${c.mood}/5`}
                     />
                     {/* Sleep Bar */}
                     <div 
                       style={{ height: `${sleepHeight}%` }}
-                      className="w-3.5 sm:w-5 bg-gradient-to-t from-blue-500 to-cyan-400 rounded-t-md transition-all group-hover:brightness-110"
+                      className={`${timeRange === '30d' ? 'w-2 sm:w-3' : 'w-3.5 sm:w-5'} bg-gradient-to-t from-blue-500 to-cyan-400 rounded-t-md transition-all group-hover:brightness-110`}
                       title={`Sleep: ${c.sleepHours} hrs`}
                     />
                   </div>
